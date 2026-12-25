@@ -4,18 +4,30 @@
 
 [![Platform](https://img.shields.io/badge/platform-macOS%2012%2B%20(Intel)-blue.svg)](#compatibility--disclaimer)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.1.0-orange.svg)](https://github.com/0x01111/SmartFan/releases)
+[![Release](https://img.shields.io/badge/release-v1.2.0-orange.svg)](https://github.com/0x01111/SmartFan/releases)
 
 A lightweight, open-source, multi-sensor intelligent fan control suite for **Intel Macs**, featuring:
 - **Native AppleSMC CLI (`smc-tool`)**: Pure C + IOKit, zero external dependencies
 - **Smart Fan Daemon (`smartfan_daemon.py`)**: Python 3 stdlib + `launchd` background service
-- **Native Color Menu Bar App (`SmartFan.app`)**: Swift + AppKit with 6 status bar color themes, gradient fan gauges, and color-coded sensor cards
+- **Native Color Menu Bar App (`SmartFan.app`)**: Swift + AppKit with automatic English / Simplified Chinese localization, 6 status bar color themes, gradient fan gauges, and color-coded sensor cards
 - **CLI Controller (`smartfan`)**: Live terminal dashboard, curve preview, and passwordless hot mode switching
 
 > **Compatibility & Disclaimer**
 > - Designed for **Intel Macs** using AppleSMC (`fpe2` / `sp78` keys). Tested on `MacBookPro11,4` (macOS 12 Monterey).
 > - **Apple Silicon (M1 / M2 / M3 / M4) is not currently supported.**
 > - This tool writes directly to SMC fan speed registers. Although it includes emergency full-speed thermal protection and automatic SMC handover on exit, use at your own risk.
+
+---
+
+## Screenshots
+
+### Menu Bar Color Themes
+![SmartFan Menu Bar Color Themes](docs/screenshots/menubar-themes.png)
+
+### Control Panel (Auto-Adapts to System Language: English / 简体中文)
+<p align="center">
+  <img src="docs/screenshots/control-panel-en.png" alt="SmartFan Control Panel (English)" width="490" />
+</p>
 
 ---
 
@@ -55,7 +67,7 @@ Switch modes anytime from the menu bar, control panel, or CLI (hot-reloads withi
 ## Quick Start
 
 ### Option A: Download Prebuilt Installer (Recommended)
-1. Download **`SmartFan-v1.1.0-macOS-Intel.dmg`** from [GitHub Releases](https://github.com/0x01111/SmartFan/releases).
+1. Download **`SmartFan-v1.2.0-macOS-Intel.dmg`** from [GitHub Releases](https://github.com/0x01111/SmartFan/releases).
 2. Open the `.dmg` and drag **`SmartFan.app`** into **Applications**.
 3. Open **`SmartFan.app`** (on first launch, right-click → **Open** if macOS warns about an ad-hoc signed app).
 4. Click **Install / Start Service** in the control panel and enter your admin password once.

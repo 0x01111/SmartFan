@@ -1,5 +1,14 @@
 # Changelog
 
+## [v1.2.0] - 2026-12-25
+
+### Added
+- Bilingual English / Simplified Chinese localization in `SmartFan.app` (auto-detects macOS system language with manual override in the menu bar).
+- Control panel & colorful menu bar screenshots in `docs/screenshots/` embedded into `README.md` and `README.zh-CN.md`.
+
+### Fixed
+- Polished `NSBox` card title spacing and top banner height in the Control Panel window.
+
 ## [v1.1.0] - 2026-12-25
 
 ### Added

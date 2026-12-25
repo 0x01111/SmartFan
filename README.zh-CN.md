@@ -4,18 +4,30 @@
 
 [![Platform](https://img.shields.io/badge/platform-macOS%2012%2B%20(Intel)-blue.svg)](#兼容性与免责声明)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.1.0-orange.svg)](https://github.com/0x01111/SmartFan/releases)
+[![Release](https://img.shields.io/badge/release-v1.2.0-orange.svg)](https://github.com/0x01111/SmartFan/releases)
 
 轻量、开源、原生多传感器融合的 **Intel Mac 智能风扇温控套件**，包含：
 - **原生 AppleSMC 控制工具（`smc-tool`）**：纯 C + IOKit，零第三方依赖
 - **智能温控后台守护进程（`smartfan_daemon.py`）**：Python 3 标准库 + `launchd` 常驻服务
-- **彩色原生菜单栏 App（`SmartFan.app`）**：Swift + AppKit，内置 6 种状态栏主题配色、双风扇渐变进度条与彩色传感器卡片
+- **彩色原生菜单栏 App（`SmartFan.app`）**：Swift + AppKit，自动跟随系统切换中/英文界面，内置 6 种状态栏主题配色、双风扇渐变进度条与彩色传感器卡片
 - **命令行工具（`smartfan`）**：终端实时监控、曲线预览、免 `sudo` 热切换模式
 
 > **兼容性与免责声明**
 > - 当前版本面向 **Intel 芯片 Mac（AppleSMC `fpe2` / `sp78` 键值）**，已在 `MacBookPro11,4`（macOS 12 Monterey）实测通过。
 > - **暂不支持 Apple Silicon（M1 / M2 / M3 / M4）**。
 > - 本工具涉及底层 SMC 风扇转速写入，尽管内置高温强制满转与退出自动恢复原厂控制机制，仍请自行评估使用风险。
+
+---
+
+## 界面预览
+
+### 顶部彩色状态栏（6 种配色 / 温感自动变色）
+![SmartFan 彩色状态栏](docs/screenshots/menubar-themes.png)
+
+### 智能温控面板（自动适配中/英文系统语言）
+<p align="center">
+  <img src="docs/screenshots/control-panel-zh.png" alt="SmartFan 智能温控面板" width="490" />
+</p>
 
 ---
 
@@ -55,7 +67,7 @@
 ## 快速开始
 
 ### 方式一：直接下载安装包（推荐，免编译）
-1. 前往 [GitHub Releases](https://github.com/0x01111/SmartFan/releases) 下载 **`SmartFan-v1.1.0-macOS-Intel.dmg`**。
+1. 前往 [GitHub Releases](https://github.com/0x01111/SmartFan/releases) 下载 **`SmartFan-v1.2.0-macOS-Intel.dmg`**。
 2. 双击打开 `.dmg`，将 **`SmartFan.app`** 拖入 **Applications（应用程序）**。
 3. 打开 **`SmartFan.app`**（首次打开若系统提示未公证签名，右键 App 选择「打开」即可）。
 4. 在控制面板中点击 **「安装 / 启动后台服务」**，输入一次管理员密码即可完成安装。

@@ -1,6 +1,31 @@
 import Cocoa
 import Foundation
 
+// MARK: - Localization (Auto-detects macOS language + Manual override)
+
+enum AppLanguage: String, CaseIterable {
+    case system = "system"
+    case zh = "zh"
+    case en = "en"
+
+    var isChinese: Bool {
+        switch self {
+        case .zh: return true
+        case .en: return false
+        case .system:
+            return Locale.preferredLanguages.first?.lowercased().hasPrefix("zh") ?? false
+        }
+    }
+}
+
+final class L10n {
+    static var current: AppLanguage = .system
+
+    static func t(_ en: String, _ zh: String) -> String {
+        current.isChinese ? zh : en
+    }
+}
+
 // MARK: - Data Models
 
 struct FanInfo: Codable {
@@ -117,12 +142,12 @@ enum ColorTheme: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .thermalAuto: return "🌈 温感自动变色（默认）"
-        case .cyberCyan: return "💎 赛博青蓝"
-        case .emeraldGreen: return "🌿 翡翠绿"
-        case .vibrantOrange: return "🔥 活力橙"
-        case .neonPurple: return "💜 霓虹紫"
-        case .monochrome: return "⚪ 极简原色（跟随系统）"
+        case .thermalAuto: return L10n.t("🌈 Thermal Auto (Default)", "🌈 温感自动变色（默认）")
+        case .cyberCyan: return L10n.t("💎 Cyber Cyan", "💎 赛博青蓝")
+        case .emeraldGreen: return L10n.t("🌿 Emerald Green", "🌿 翡翠绿")
+        case .vibrantOrange: return L10n.t("🔥 Vibrant Orange", "🔥 活力橙")
+        case .neonPurple: return L10n.t("💜 Neon Purple", "💜 霓虹紫")
+        case .monochrome: return L10n.t("⚪ Monochrome (System)", "⚪ 极简原色（跟随系统）")
         }
     }
 
@@ -196,7 +221,6 @@ final class GradientBarView: NSView {
         bgPath.fill()
 
         let clamped = Swift.max(0.0, Swift.min(100.0, percent))
-        let fillW = Swift.max(bounds.height, bounds.width * CGFloat(clamped / 100.0))
         if clamped <= 0.5 {
             let minRect = NSRect(x: 0, y: 0, width: bounds.height, height: bounds.height)
             let p = NSBezierPath(roundedRect: minRect, xRadius: r, yRadius: r)
@@ -205,6 +229,7 @@ final class GradientBarView: NSView {
             return
         }
 
+        let fillW = Swift.max(bounds.height, bounds.width * CGFloat(clamped / 100.0))
         let fillRect = NSRect(x: 0, y: 0, width: fillW, height: bounds.height)
         let fillPath = NSBezierPath(roundedRect: fillRect, xRadius: r, yRadius: r)
 
@@ -228,7 +253,6 @@ final class GradientBarView: NSView {
 final class SensorTileView: NSView {
     private let titleLabel = NSTextField(labelWithString: "")
     private let valueLabel = NSTextField(labelWithString: "--°C")
-    private var accentColor: NSColor = ThemeColors.coolCyan
 
     init(title: String) {
         super.init(frame: .zero)
@@ -254,17 +278,20 @@ final class SensorTileView: NSView {
             stack.leadingAnchor.constraint(equalTo: leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-            widthAnchor.constraint(greaterThanOrEqualToConstant: 120)
+            widthAnchor.constraint(equalToConstant: 140)
         ])
         update(text: "--°C", color: ThemeColors.coolCyan)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
+    func setTitle(_ title: String) {
+        titleLabel.stringValue = title
+    }
+
     func update(text: String, color: NSColor) {
         valueLabel.stringValue = text
         valueLabel.textColor = color
-        accentColor = color
         layer?.backgroundColor = color.withAlphaComponent(0.10).cgColor
         layer?.borderColor = color.withAlphaComponent(0.32).cgColor
     }
@@ -429,35 +456,36 @@ final class ControlWindowController: NSWindowController {
 
     private let bannerView = NSView()
     private let statusDot = NSTextField(labelWithString: "●")
-    private let statusLabel = NSTextField(labelWithString: "正在读取状态...")
+    private let statusLabel = NSTextField(labelWithString: "")
     private let detailLabel = NSTextField(labelWithString: "")
 
-    private let modeSegment = NSSegmentedControl(labels: ["均衡", "静音", "性能强冷", "原厂自动"], trackingMode: .selectOne, target: nil, action: nil)
+    private let modeBox = NSBox()
+    private let fanBox = NSBox()
+    private let sensorBox = NSBox()
+
+    private let modeSegment = NSSegmentedControl(labels: ["", "", "", ""], trackingMode: .selectOne, target: nil, action: nil)
     private let modeDescLabel = NSTextField(labelWithString: "")
+    private let themeLabel = NSTextField(labelWithString: "")
     private let themePopup = NSPopUpButton(frame: .zero, pullsDown: false)
 
-    private let fan0Label = NSTextField(labelWithString: "左风扇: -- RPM")
+    private let fan0Label = NSTextField(labelWithString: "")
     private let fan0Bar = GradientBarView()
-    private let fan1Label = NSTextField(labelWithString: "右风扇: -- RPM")
+    private let fan1Label = NSTextField(labelWithString: "")
     private let fan1Bar = GradientBarView()
 
-    private let cpuTile = SensorTileView(title: "CPU 核心 (均/高)")
-    private let peciTile = SensorTileView(title: "CPU PECI")
-    private let gpuTile = SensorTileView(title: "Intel 核显")
-    private let pchTile = SensorTileView(title: "PCH 主板芯片")
-    private let battTile = SensorTileView(title: "电池温度")
-    private let palmTile = SensorTileView(title: "掌托温度")
+    private let cpuTile = SensorTileView(title: "")
+    private let peciTile = SensorTileView(title: "")
+    private let gpuTile = SensorTileView(title: "")
+    private let pchTile = SensorTileView(title: "")
+    private let battTile = SensorTileView(title: "")
+    private let palmTile = SensorTileView(title: "")
 
-    private let installBtn = NSButton(title: "安装 / 启动后台服务", target: nil, action: nil)
-    private let uninstallBtn = NSButton(title: "卸载服务", target: nil, action: nil)
+    private let installBtn = NSButton(title: "", target: nil, action: nil)
+    private let editBtn = NSButton(title: "", target: nil, action: nil)
+    private let uninstallBtn = NSButton(title: "", target: nil, action: nil)
 
     private let modeKeys = ["balanced", "silent", "performance", "auto"]
-    private let modeDescs: [String: String] = [
-        "balanced": "均衡模式：55°C 以下保持最低转速静音，中高负载平滑积极散热（推荐）",
-        "silent": "静音模式：62°C 以下保持最低转速，适合夜间或轻度办公",
-        "performance": "性能强冷：更早提速压低温度，适合编译、渲染与高负载任务",
-        "auto": "苹果原厂自动：将风扇控制权完全交回 macOS SMC 自动管理"
-    ]
+    private var currentTheme: ColorTheme
 
     init(
         backend: SmartFanBackend,
@@ -468,28 +496,29 @@ final class ControlWindowController: NSWindowController {
         onUninstallAction: @escaping () -> Void
     ) {
         self.backend = backend
+        self.currentTheme = currentTheme
         self.onModeChanged = onModeChanged
         self.onThemeChanged = onThemeChanged
         self.onInstallAction = onInstallAction
         self.onUninstallAction = onUninstallAction
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 490, height: 530),
+            contentRect: NSRect(x: 0, y: 0, width: 510, height: 505),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
         )
-        win.title = "SmartFan 智能温控面板"
         win.isReleasedWhenClosed = false
         win.center()
 
         super.init(window: win)
-        setupUI(initialTheme: currentTheme)
+        setupUI()
+        applyLocalization()
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    private func setupUI(initialTheme: ColorTheme) {
+    private func setupUI() {
         guard let content = window?.contentView else { return }
 
         let root = NSStackView()
@@ -511,6 +540,7 @@ final class ControlWindowController: NSWindowController {
         bannerView.layer?.cornerRadius = 10
         bannerView.layer?.borderWidth = 1
         bannerView.translatesAutoresizingMaskIntoConstraints = false
+        bannerView.setContentHuggingPriority(.required, for: .vertical)
 
         statusDot.font = NSFont.systemFont(ofSize: 14, weight: .bold)
         statusLabel.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
@@ -536,9 +566,10 @@ final class ControlWindowController: NSWindowController {
         ])
         root.addArrangedSubview(bannerView)
         bannerView.widthAnchor.constraint(equalTo: root.widthAnchor, constant: -40).isActive = true
+        bannerView.heightAnchor.constraint(equalToConstant: 64).isActive = true
 
-        // 2. Mode & Theme Switcher Card
-        let modeBox = makeCard(title: "温控模式与配色")
+        // 2. Mode & Theme Card
+        configureCard(modeBox)
         let modeStack = NSStackView()
         modeStack.orientation = .vertical
         modeStack.alignment = .leading
@@ -555,14 +586,8 @@ final class ControlWindowController: NSWindowController {
         modeDescLabel.lineBreakMode = .byWordWrapping
         modeDescLabel.maximumNumberOfLines = 2
 
-        let themeLabel = NSTextField(labelWithString: "状态栏配色:")
         themeLabel.font = NSFont.systemFont(ofSize: 12, weight: .medium)
         themeLabel.textColor = .secondaryLabelColor
-        for t in ColorTheme.allCases {
-            themePopup.addItem(withTitle: t.label)
-            themePopup.lastItem?.representedObject = t.rawValue
-        }
-        selectThemeInPopup(initialTheme)
         themePopup.target = self
         themePopup.action = #selector(themePopupChanged)
         let themeRow = NSStackView(views: [themeLabel, themePopup])
@@ -577,8 +602,8 @@ final class ControlWindowController: NSWindowController {
         modeBox.widthAnchor.constraint(equalTo: root.widthAnchor, constant: -40).isActive = true
         modeSegment.widthAnchor.constraint(equalTo: modeStack.widthAnchor).isActive = true
 
-        // 3. Fans Card (with Gradient Bars)
-        let fanBox = makeCard(title: "风扇转速")
+        // 3. Fans Card
+        configureCard(fanBox)
         let fanStack = NSStackView()
         fanStack.orientation = .vertical
         fanStack.alignment = .leading
@@ -597,8 +622,8 @@ final class ControlWindowController: NSWindowController {
         root.addArrangedSubview(fanBox)
         fanBox.widthAnchor.constraint(equalTo: root.widthAnchor, constant: -40).isActive = true
 
-        // 4. Colored Sensor Tiles Card
-        let sensorBox = makeCard(title: "实时温度传感器")
+        // 4. Sensor Tiles Card
+        configureCard(sensorBox)
         let grid = NSGridView(views: [
             [cpuTile, peciTile, gpuTile],
             [pchTile, battTile, palmTile]
@@ -615,12 +640,13 @@ final class ControlWindowController: NSWindowController {
         installBtn.target = self
         installBtn.action = #selector(clickedInstall)
 
+        editBtn.bezelStyle = .rounded
+        editBtn.target = self
+        editBtn.action = #selector(clickedEditConfig)
+
         uninstallBtn.bezelStyle = .rounded
         uninstallBtn.target = self
         uninstallBtn.action = #selector(clickedUninstall)
-
-        let editBtn = NSButton(title: "编辑曲线配置", target: self, action: #selector(clickedEditConfig))
-        editBtn.bezelStyle = .rounded
 
         let btnRow = NSStackView(views: [installBtn, editBtn, uninstallBtn])
         btnRow.orientation = .horizontal
@@ -628,27 +654,82 @@ final class ControlWindowController: NSWindowController {
         root.addArrangedSubview(btnRow)
     }
 
-    private func makeCard(title: String) -> NSBox {
-        let box = NSBox()
-        box.title = title
-        box.titlePosition = .atTop
+    private func configureCard(_ box: NSBox) {
+        box.titlePosition = .aboveTop
         box.boxType = .primary
         box.translatesAutoresizingMaskIntoConstraints = false
-        return box
     }
 
     private func attach(_ subview: NSView, inside box: NSBox) {
         guard let c = box.contentView else { return }
         c.addSubview(subview)
         NSLayoutConstraint.activate([
-            subview.topAnchor.constraint(equalTo: c.topAnchor, constant: 8),
+            subview.topAnchor.constraint(equalTo: c.topAnchor, constant: 22),
             subview.leadingAnchor.constraint(equalTo: c.leadingAnchor, constant: 10),
             subview.trailingAnchor.constraint(equalTo: c.trailingAnchor, constant: -10),
-            subview.bottomAnchor.constraint(equalTo: c.bottomAnchor, constant: -8)
+            subview.bottomAnchor.constraint(equalTo: c.bottomAnchor, constant: -10)
         ])
     }
 
+    func applyLocalization() {
+        window?.title = L10n.t("SmartFan Control Panel", "SmartFan 智能温控面板")
+        modeBox.title = L10n.t("Thermal Mode & Color Theme", "温控模式与配色")
+        fanBox.title = L10n.t("Fan Speeds", "风扇转速")
+        sensorBox.title = L10n.t("Live Thermal Sensors", "实时温度传感器")
+
+        modeSegment.setLabel(L10n.t("Balanced", "均衡"), forSegment: 0)
+        modeSegment.setLabel(L10n.t("Silent", "静音"), forSegment: 1)
+        modeSegment.setLabel(L10n.t("Performance", "性能强冷"), forSegment: 2)
+        modeSegment.setLabel(L10n.t("Auto", "原厂自动"), forSegment: 3)
+
+        themeLabel.stringValue = L10n.t("Menu Bar Color:", "状态栏配色:")
+        themePopup.removeAllItems()
+        for t in ColorTheme.allCases {
+            themePopup.addItem(withTitle: t.label)
+            themePopup.lastItem?.representedObject = t.rawValue
+        }
+        selectThemeInPopup(currentTheme)
+
+        cpuTile.setTitle(L10n.t("CPU Cores (Avg/Max)", "CPU 核心 (均/高)"))
+        peciTile.setTitle("CPU PECI")
+        gpuTile.setTitle(L10n.t("Intel iGPU", "Intel 核显"))
+        pchTile.setTitle(L10n.t("PCH Chipset", "PCH 主板芯片"))
+        battTile.setTitle(L10n.t("Battery", "电池温度"))
+        palmTile.setTitle(L10n.t("Palm Rest", "掌托温度"))
+
+        editBtn.title = L10n.t("Edit Curves", "编辑曲线配置")
+        uninstallBtn.title = L10n.t("Uninstall Service", "卸载服务")
+    }
+
+    private func modeDescription(for mode: String) -> String {
+        switch mode {
+        case "balanced":
+            return L10n.t(
+                "Balanced: Silent below 55°C, smooth active cooling under medium/heavy load (Recommended).",
+                "均衡模式：55°C 以下保持最低转速静音，中高负载平滑积极散热（推荐）"
+            )
+        case "silent":
+            return L10n.t(
+                "Silent: Stays at minimum RPM up to 62°C. Great for nighttime, meetings, or light browsing.",
+                "静音模式：62°C 以下保持最低转速，适合夜间或轻度办公"
+            )
+        case "performance":
+            return L10n.t(
+                "Performance: Earlier ramp-up starting at 48°C for compiling, rendering, and sustained loads.",
+                "性能强冷：更早提速压低温度，适合编译、渲染与高负载任务"
+            )
+        case "auto":
+            return L10n.t(
+                "Auto: Hands fan control completely back to Apple's default macOS SMC.",
+                "苹果原厂自动：将风扇控制权完全交回 macOS SMC 自动管理"
+            )
+        default:
+            return ""
+        }
+    }
+
     func selectThemeInPopup(_ theme: ColorTheme) {
+        currentTheme = theme
         if let idx = ColorTheme.allCases.firstIndex(of: theme) {
             themePopup.selectItem(at: idx)
         }
@@ -659,18 +740,28 @@ final class ControlWindowController: NSWindowController {
         if snap.daemonRunning, let d = snap.daemon {
             accent = d.emergency ? ThemeColors.hotRed : ThemeColors.colorForMode(d.mode)
             statusDot.textColor = d.emergency ? ThemeColors.hotRed : ThemeColors.goodGreen
-            statusLabel.stringValue = d.emergency ? "高温保护触发（全速散热中）" : "智能温控后台运行中"
-            let powerStr = d.power_source == "ac" ? "插电 (AC)" : "电池 (Battery)"
-            let dutyStr = d.duty_pct.map { String(format: "%.0f%%", $0) } ?? "系统自动"
-            detailLabel.stringValue = "电源: \(powerStr)  ·  有效温度: \(String(format: "%.1f°C", d.ema_temp))（主导: \(d.driver)）  ·  目标占空比: \(dutyStr)"
-            installBtn.title = "重装 / 重启后台服务"
+            statusLabel.stringValue = d.emergency
+                ? L10n.t("Thermal Protection Active (Full Speed)", "高温保护触发（全速散热中）")
+                : L10n.t("SmartFan Daemon Running", "智能温控后台运行中")
+            let powerStr = d.power_source == "ac"
+                ? L10n.t("AC Power", "插电 (AC)")
+                : L10n.t("Battery", "电池 (Battery)")
+            let dutyStr = d.duty_pct.map { String(format: "%.0f%%", $0) } ?? L10n.t("System Auto", "系统自动")
+            detailLabel.stringValue = L10n.t(
+                "Power: \(powerStr)  ·  Effective: \(String(format: "%.1f°C", d.ema_temp)) (Driver: \(d.driver))  ·  Duty: \(dutyStr)",
+                "电源: \(powerStr)  ·  有效温度: \(String(format: "%.1f°C", d.ema_temp))（主导: \(d.driver)）  ·  目标占空比: \(dutyStr)"
+            )
+            installBtn.title = L10n.t("Reinstall / Restart Service", "重装 / 重启后台服务")
             uninstallBtn.isEnabled = true
         } else {
             accent = ThemeColors.warmAmber
             statusDot.textColor = ThemeColors.warmAmber
-            statusLabel.stringValue = "后台守护服务尚未安装或未运行"
-            detailLabel.stringValue = "点击下方「安装 / 启动后台服务」授权一次即可接管智能温控"
-            installBtn.title = "安装 / 启动后台服务"
+            statusLabel.stringValue = L10n.t("Background Service Not Running", "后台守护服务尚未安装或未运行")
+            detailLabel.stringValue = L10n.t(
+                "Click \"Install / Start Service\" below to authorize once and enable smart fan control.",
+                "点击下方「安装 / 启动后台服务」授权一次即可接管智能温控"
+            )
+            installBtn.title = L10n.t("Install / Start Service", "安装 / 启动后台服务")
             uninstallBtn.isEnabled = false
         }
 
@@ -680,17 +771,23 @@ final class ControlWindowController: NSWindowController {
         if let idx = modeKeys.firstIndex(of: snap.activeMode) {
             modeSegment.selectedSegment = idx
         }
-        modeDescLabel.stringValue = modeDescs[snap.activeMode] ?? ""
+        modeDescLabel.stringValue = modeDescription(for: snap.activeMode)
 
         if let fans = snap.hw?.fans {
             if fans.count > 0 {
                 let f = fans[0]
-                fan0Label.stringValue = String(format: "左风扇 (%@): %.0f RPM  （目标 %.0f · %.0f%%）", f.name, f.actual, f.target, f.percent)
+                fan0Label.stringValue = L10n.t(
+                    String(format: "Left Fan (%@): %.0f RPM  (Target %.0f · %.0f%%)", f.name, f.actual, f.target, f.percent),
+                    String(format: "左风扇 (%@): %.0f RPM  （目标 %.0f · %.0f%%）", f.name, f.actual, f.target, f.percent)
+                )
                 fan0Bar.percent = f.percent
             }
             if fans.count > 1 {
                 let f = fans[1]
-                fan1Label.stringValue = String(format: "右风扇 (%@): %.0f RPM  （目标 %.0f · %.0f%%）", f.name, f.actual, f.target, f.percent)
+                fan1Label.stringValue = L10n.t(
+                    String(format: "Right Fan (%@): %.0f RPM  (Target %.0f · %.0f%%)", f.name, f.actual, f.target, f.percent),
+                    String(format: "右风扇 (%@): %.0f RPM  （目标 %.0f · %.0f%%）", f.name, f.actual, f.target, f.percent)
+                )
                 fan1Bar.percent = f.percent
             }
         }
@@ -730,6 +827,7 @@ final class ControlWindowController: NSWindowController {
     @objc private func themePopupChanged() {
         guard let raw = themePopup.selectedItem?.representedObject as? String,
               let theme = ColorTheme(rawValue: raw) else { return }
+        currentTheme = theme
         onThemeChanged(theme)
     }
 
@@ -754,21 +852,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var colorTheme: ColorTheme = .thermalAuto
     private let defaultsStyleKey = "SmartFanMenuBarDisplayStyle"
     private let defaultsThemeKey = "SmartFanColorTheme"
+    private let defaultsLangKey = "SmartFanLanguage"
     private let statusAutosaveName = "SmartFanStatusItem"
 
-    // Menu items updated live
-    private let statusHeaderItem = NSMenuItem(title: "正在读取状态...", action: nil, keyEquivalent: "")
+    private let statusHeaderItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let detailHeaderItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-    private let quickInstallItem = NSMenuItem(title: "⚡ 一键安装并启动后台服务...", action: #selector(installDaemon), keyEquivalent: "")
+    private let quickInstallItem = NSMenuItem(title: "", action: #selector(installDaemon), keyEquivalent: "")
 
     private var modeItems: [String: NSMenuItem] = [:]
-    private let fan0Item = NSMenuItem(title: "左风扇: -- RPM", action: nil, keyEquivalent: "")
-    private let fan1Item = NSMenuItem(title: "右风扇: -- RPM", action: nil, keyEquivalent: "")
-    private let cpuItem = NSMenuItem(title: "CPU: --°C", action: nil, keyEquivalent: "")
-    private let auxSensorItem = NSMenuItem(title: "其他: --", action: nil, keyEquivalent: "")
+    private let fan0Item = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let fan1Item = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let cpuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let auxSensorItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
 
     private var styleItems: [MenuBarDisplayStyle: NSMenuItem] = [:]
     private var themeItems: [ColorTheme: NSMenuItem] = [:]
+    private var langItems: [AppLanguage: NSMenuItem] = [:]
     private var latestSnapshot: Snapshot?
     private let showWindowNotification = Notification.Name("com.local.smartfan.showWindow")
 
@@ -788,6 +887,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             name: showWindowNotification,
             object: nil
         )
+
+        if let savedLang = UserDefaults.standard.string(forKey: defaultsLangKey),
+           let parsedLang = AppLanguage(rawValue: savedLang) {
+            L10n.current = parsedLang
+        }
+        if CommandLine.arguments.contains("--lang=en") {
+            L10n.current = .en
+        } else if CommandLine.arguments.contains("--lang=zh") {
+            L10n.current = .zh
+        }
 
         if let saved = UserDefaults.standard.string(forKey: defaultsStyleKey),
            let parsed = MenuBarDisplayStyle(rawValue: saved) {
@@ -818,9 +927,114 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RunLoop.main.add(t, forMode: .common)
         timer = t
 
+        if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--capture-screenshots=") }) {
+            let outDir = String(arg.dropFirst("--capture-screenshots=".count))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                self?.captureScreenshots(to: outDir)
+                NSApp.terminate(nil)
+            }
+            return
+        }
+
         if !CommandLine.arguments.contains("--background") {
             openControlPanel()
         }
+    }
+
+    private func renderViewToPNG(_ view: NSView, path: String) {
+        view.layoutSubtreeIfNeeded()
+        let bounds = view.bounds
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: bounds) else { return }
+        view.cacheDisplay(in: bounds, to: rep)
+        guard let data = rep.representation(using: .png, properties: [:]) else { return }
+        try? data.write(to: URL(fileURLWithPath: path))
+    }
+
+    private func renderMenuBarShowcase(to path: String) {
+        let width: CGFloat = 680
+        let height: CGFloat = 86
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        container.wantsLayer = true
+        container.layer?.backgroundColor = NSColor(calibratedRed: 0.11, green: 0.12, blue: 0.15, alpha: 1.0).cgColor
+        container.layer?.cornerRadius = 12
+
+        let bar = NSView(frame: NSRect(x: 16, y: 24, width: width - 32, height: 38))
+        bar.wantsLayer = true
+        bar.layer?.backgroundColor = NSColor(calibratedRed: 0.17, green: 0.18, blue: 0.22, alpha: 1.0).cgColor
+        bar.layer?.cornerRadius = 8
+        bar.layer?.borderWidth = 1
+        bar.layer?.borderColor = NSColor.white.withAlphaComponent(0.10).cgColor
+        container.addSubview(bar)
+
+        let samples: [(String, NSColor)] = [
+            ("46°", ThemeColors.coolCyan),
+            ("64°", ThemeColors.goodGreen),
+            ("76°", ThemeColors.warmAmber),
+            ("87°", ThemeColors.hotRed),
+            ("52°", NSColor(calibratedRed: 0.75, green: 0.52, blue: 0.99, alpha: 1.0)),
+            ("48° 2160", NSColor.white)
+        ]
+
+        let stack = NSStackView()
+        stack.orientation = .horizontal
+        stack.spacing = 22
+        stack.alignment = .centerY
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        bar.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: bar.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: bar.centerYAnchor)
+        ])
+
+        for (text, color) in samples {
+            let itemStack = NSStackView()
+            itemStack.orientation = .horizontal
+            itemStack.spacing = 4
+            itemStack.alignment = .centerY
+
+            if let baseImg = NSImage(systemSymbolName: "wind", accessibilityDescription: nil) {
+                let cfg = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold).applying(
+                    NSImage.SymbolConfiguration(paletteColors: [color])
+                )
+                let iv = NSImageView(image: baseImg.withSymbolConfiguration(cfg) ?? baseImg)
+                itemStack.addArrangedSubview(iv)
+            }
+            let lbl = NSTextField(labelWithString: text)
+            lbl.font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+            lbl.textColor = color
+            itemStack.addArrangedSubview(lbl)
+            stack.addArrangedSubview(itemStack)
+        }
+
+        renderViewToPNG(container, path: path)
+    }
+
+    private func captureScreenshots(to outDir: String) {
+        let snap = backend.fetchSnapshot()
+        let prevLang = L10n.current
+
+        for (lang, filename) in [(AppLanguage.en, "control-panel-en.png"), (AppLanguage.zh, "control-panel-zh.png")] {
+            L10n.current = lang
+            let wc = ControlWindowController(
+                backend: backend,
+                currentTheme: colorTheme,
+                onModeChanged: { _ in },
+                onThemeChanged: { _ in },
+                onInstallAction: {},
+                onUninstallAction: {}
+            )
+            wc.update(with: snap)
+            if let win = wc.window, let cv = win.contentView {
+                win.appearance = NSAppearance(named: .darkAqua)
+                cv.wantsLayer = true
+                cv.layer?.backgroundColor = NSColor(calibratedRed: 0.14, green: 0.14, blue: 0.16, alpha: 1.0).cgColor
+                win.layoutIfNeeded()
+                renderViewToPNG(cv, path: outDir + "/" + filename)
+            }
+        }
+
+        renderMenuBarShowcase(to: outDir + "/menubar-themes.png")
+        L10n.current = prevLang
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -837,27 +1051,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func buildMenu() {
         menu = NSMenu()
         menu.autoenablesItems = false
+        modeItems.removeAll()
+        styleItems.removeAll()
+        themeItems.removeAll()
+        langItems.removeAll()
 
+        statusHeaderItem.title = L10n.t("Reading status...", "正在读取状态...")
         statusHeaderItem.isEnabled = false
         detailHeaderItem.isEnabled = false
         menu.addItem(statusHeaderItem)
         menu.addItem(detailHeaderItem)
 
+        quickInstallItem.title = L10n.t("⚡ Install & Start Background Service...", "⚡ 一键安装并启动后台服务...")
         quickInstallItem.target = self
         quickInstallItem.isHidden = true
         menu.addItem(quickInstallItem)
 
         menu.addItem(.separator())
 
-        let modeTitle = NSMenuItem(title: "温控模式", action: nil, keyEquivalent: "")
+        let modeTitle = NSMenuItem(title: L10n.t("Thermal Mode", "温控模式"), action: nil, keyEquivalent: "")
         modeTitle.isEnabled = false
         menu.addItem(modeTitle)
 
         let modes: [(String, String)] = [
-            ("balanced", "🔵 均衡模式 (Balanced)"),
-            ("silent", "🟢 静音模式 (Silent)"),
-            ("performance", "🟠 性能强冷 (Performance)"),
-            ("auto", "🟣 苹果原厂自动 (Auto)")
+            ("balanced", L10n.t("🔵 Balanced", "🔵 均衡模式 (Balanced)")),
+            ("silent", L10n.t("🟢 Silent", "🟢 静音模式 (Silent)")),
+            ("performance", L10n.t("🟠 Performance", "🟠 性能强冷 (Performance)")),
+            ("auto", L10n.t("🟣 System Auto", "🟣 苹果原厂自动 (Auto)"))
         ]
         for (key, label) in modes {
             let item = NSMenuItem(title: label, action: #selector(selectMode(_:)), keyEquivalent: "")
@@ -869,7 +1089,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
-        let sensorTitle = NSMenuItem(title: "实时状态", action: nil, keyEquivalent: "")
+        let sensorTitle = NSMenuItem(title: L10n.t("Live Telemetry", "实时状态"), action: nil, keyEquivalent: "")
         sensorTitle.isEnabled = false
         menu.addItem(sensorTitle)
 
@@ -880,12 +1100,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
-        let openPanel = NSMenuItem(title: "打开详细控制面板...", action: #selector(openControlPanel), keyEquivalent: "o")
+        let openPanel = NSMenuItem(title: L10n.t("Open Control Panel...", "打开详细控制面板..."), action: #selector(openControlPanel), keyEquivalent: "o")
         openPanel.target = self
         menu.addItem(openPanel)
 
         // Color Theme submenu
-        let themeMenuItem = NSMenuItem(title: "状态栏配色", action: nil, keyEquivalent: "")
+        let themeMenuItem = NSMenuItem(title: L10n.t("Menu Bar Color", "状态栏配色"), action: nil, keyEquivalent: "")
         let themeSub = NSMenu()
         for t in ColorTheme.allCases {
             let mi = NSMenuItem(title: t.label, action: #selector(selectColorTheme(_:)), keyEquivalent: "")
@@ -899,12 +1119,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateThemeCheckmarks()
 
         // Display style submenu
-        let styleMenuItem = NSMenuItem(title: "状态栏显示", action: nil, keyEquivalent: "")
+        let styleMenuItem = NSMenuItem(title: L10n.t("Menu Bar Display", "状态栏显示"), action: nil, keyEquivalent: "")
         let styleSub = NSMenu()
         let styles: [(MenuBarDisplayStyle, String)] = [
-            (.tempOnly, "仅温度（紧凑推荐）"),
-            (.tempAndRpm, "温度 + 转速"),
-            (.rpmOnly, "仅转速")
+            (.tempOnly, L10n.t("Temp Only (Compact)", "仅温度（紧凑推荐）")),
+            (.tempAndRpm, L10n.t("Temp + RPM", "温度 + 转速")),
+            (.rpmOnly, L10n.t("RPM Only", "仅转速"))
         ]
         for (st, title) in styles {
             let mi = NSMenuItem(title: title, action: #selector(selectDisplayStyle(_:)), keyEquivalent: "")
@@ -917,17 +1137,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(styleMenuItem)
         updateStyleCheckmarks()
 
-        let editCfg = NSMenuItem(title: "编辑配置文件 (config.json)", action: #selector(openConfig), keyEquivalent: ",")
+        // Language submenu
+        let langMenuItem = NSMenuItem(title: L10n.t("Language / 语言", "语言 / Language"), action: nil, keyEquivalent: "")
+        let langSub = NSMenu()
+        let langs: [(AppLanguage, String)] = [
+            (.system, L10n.t("Follow System", "跟随系统")),
+            (.en, "English"),
+            (.zh, "简体中文")
+        ]
+        for (lg, title) in langs {
+            let mi = NSMenuItem(title: title, action: #selector(selectLanguage(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.representedObject = lg.rawValue
+            langItems[lg] = mi
+            langSub.addItem(mi)
+        }
+        langMenuItem.submenu = langSub
+        menu.addItem(langMenuItem)
+        updateLangCheckmarks()
+
+        let editCfg = NSMenuItem(title: L10n.t("Edit Config (config.json)", "编辑配置文件 (config.json)"), action: #selector(openConfig), keyEquivalent: ",")
         editCfg.target = self
         menu.addItem(editCfg)
 
-        let openLog = NSMenuItem(title: "查看守护进程日志", action: #selector(openLogFile), keyEquivalent: "")
+        let openLog = NSMenuItem(title: L10n.t("View Daemon Log", "查看守护进程日志"), action: #selector(openLogFile), keyEquivalent: "")
         openLog.target = self
         menu.addItem(openLog)
 
         menu.addItem(.separator())
 
-        let quit = NSMenuItem(title: "退出 SmartFan 菜单栏", action: #selector(quitApp), keyEquivalent: "q")
+        let quit = NSMenuItem(title: L10n.t("Quit SmartFan Menu Bar", "退出 SmartFan 菜单栏"), action: #selector(quitApp), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
     }
@@ -987,15 +1226,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateStatusBarAppearance(temp: snapshot.cpuAvg, rpm: rpmVal)
 
         if snapshot.daemonRunning, let d = snapshot.daemon {
-            statusHeaderItem.title = d.emergency ? "🔴 高温保护：全速散热中" : "🟢 智能温控运行中"
-            let pwr = d.power_source == "ac" ? "插电" : "电池"
-            let duty = d.duty_pct.map { String(format: "%.0f%%", $0) } ?? "系统自动"
-            detailHeaderItem.title = "   \(pwr) · 主导: \(d.driver) \(String(format: "%.1f°C", d.ema_temp)) · 占空比 \(duty)"
+            statusHeaderItem.title = d.emergency
+                ? L10n.t("🔴 Thermal Override: Full Speed", "🔴 高温保护：全速散热中")
+                : L10n.t("🟢 SmartFan Active", "🟢 智能温控运行中")
+            let pwr = d.power_source == "ac" ? L10n.t("AC", "插电") : L10n.t("Battery", "电池")
+            let duty = d.duty_pct.map { String(format: "%.0f%%", $0) } ?? L10n.t("Auto", "系统自动")
+            detailHeaderItem.title = L10n.t(
+                "   \(pwr) · Driver: \(d.driver) \(String(format: "%.1f°C", d.ema_temp)) · Duty \(duty)",
+                "   \(pwr) · 主导: \(d.driver) \(String(format: "%.1f°C", d.ema_temp)) · 占空比 \(duty)"
+            )
             detailHeaderItem.isHidden = false
             quickInstallItem.isHidden = true
         } else {
-            statusHeaderItem.title = "🟠 后台温控服务未启动"
-            detailHeaderItem.title = "   点击下方一键安装授权即可接管温控"
+            statusHeaderItem.title = L10n.t("🟠 Background Service Inactive", "🟠 后台温控服务未启动")
+            detailHeaderItem.title = L10n.t("   Click below to install & authorize once", "   点击下方一键安装授权即可接管温控")
             detailHeaderItem.isHidden = false
             quickInstallItem.isHidden = false
         }
@@ -1007,15 +1251,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let fans = snapshot.hw?.fans {
             if fans.count > 0 {
                 let f = fans[0]
-                fan0Item.title = String(format: "   左风扇: %.0f RPM (%.0f%%)", f.actual, f.percent)
+                fan0Item.title = L10n.t(
+                    String(format: "   Left Fan: %.0f RPM (%.0f%%)", f.actual, f.percent),
+                    String(format: "   左风扇: %.0f RPM (%.0f%%)", f.actual, f.percent)
+                )
             }
             if fans.count > 1 {
                 let f = fans[1]
-                fan1Item.title = String(format: "   右风扇: %.0f RPM (%.0f%%)", f.actual, f.percent)
+                fan1Item.title = L10n.t(
+                    String(format: "   Right Fan: %.0f RPM (%.0f%%)", f.actual, f.percent),
+                    String(format: "   右风扇: %.0f RPM (%.0f%%)", f.actual, f.percent)
+                )
             }
         }
-        cpuItem.title = String(format: "   CPU: 均值 %.1f°C / 最高 %.0f°C · PECI %.1f°C", snapshot.cpuAvg, snapshot.cpuMax, snapshot.peci)
-        auxSensorItem.title = String(format: "   核显 %.0f°C · PCH %.0f°C · 电池 %.1f°C · 掌托 %.1f°C", snapshot.gpu, snapshot.pch, snapshot.battery, snapshot.palm)
+        cpuItem.title = L10n.t(
+            String(format: "   CPU: Avg %.1f°C / Max %.0f°C · PECI %.1f°C", snapshot.cpuAvg, snapshot.cpuMax, snapshot.peci),
+            String(format: "   CPU: 均值 %.1f°C / 最高 %.0f°C · PECI %.1f°C", snapshot.cpuAvg, snapshot.cpuMax, snapshot.peci)
+        )
+        auxSensorItem.title = L10n.t(
+            String(format: "   iGPU %.0f°C · PCH %.0f°C · Batt %.1f°C · Palm %.1f°C", snapshot.gpu, snapshot.pch, snapshot.battery, snapshot.palm),
+            String(format: "   核显 %.0f°C · PCH %.0f°C · 电池 %.1f°C · 掌托 %.1f°C", snapshot.gpu, snapshot.pch, snapshot.battery, snapshot.palm)
+        )
 
         if let wc = windowController, wc.window?.isVisible == true {
             wc.update(with: snapshot)
@@ -1060,6 +1316,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    @objc private func selectLanguage(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let lang = AppLanguage(rawValue: raw) else { return }
+        L10n.current = lang
+        UserDefaults.standard.set(raw, forKey: defaultsLangKey)
+        buildMenu()
+        statusItem.menu = menu
+        windowController?.applyLocalization()
+        if let snap = latestSnapshot {
+            apply(snapshot: snap)
+        }
+    }
+
     private func updateStyleCheckmarks() {
         for (st, item) in styleItems {
             item.state = (st == displayStyle) ? .on : .off
@@ -1069,6 +1338,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateThemeCheckmarks() {
         for (t, item) in themeItems {
             item.state = (t == colorTheme) ? .on : .off
+        }
+    }
+
+    private func updateLangCheckmarks() {
+        for (lg, item) in langItems {
+            item.state = (lg == L10n.current) ? .on : .off
         }
     }
 
@@ -1097,10 +1372,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.refreshNow()
             let alert = NSAlert()
             alert.alertStyle = ok ? .informational : .warning
-            alert.messageText = ok ? "SmartFan 后台服务已启动" : "安装未完成"
+            alert.messageText = ok
+                ? L10n.t("SmartFan Service Started", "SmartFan 后台服务已启动")
+                : L10n.t("Installation Incomplete", "安装未完成")
             alert.informativeText = ok
-                ? "智能温控守护进程已成功接管风扇（已自动退出 Macs Fan Control 避免冲突）。"
-                : (msg.isEmpty ? "用户取消了授权或执行失败。" : msg)
+                ? L10n.t(
+                    "SmartFan daemon is now managing your fans (Macs Fan Control was stopped to prevent conflicts).",
+                    "智能温控守护进程已成功接管风扇（已自动退出 Macs Fan Control 避免冲突）。"
+                )
+                : (msg.isEmpty ? L10n.t("Authorization canceled or failed.", "用户取消了授权或执行失败。") : msg)
             NSApp.activate(ignoringOtherApps: true)
             alert.runModal()
         }
@@ -1111,10 +1391,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.refreshNow()
             let alert = NSAlert()
             alert.alertStyle = ok ? .informational : .warning
-            alert.messageText = ok ? "SmartFan 后台服务已卸载" : "卸载未完成"
+            alert.messageText = ok
+                ? L10n.t("SmartFan Service Uninstalled", "SmartFan 后台服务已卸载")
+                : L10n.t("Uninstall Incomplete", "卸载未完成")
             alert.informativeText = ok
-                ? "风扇控制权已安全交回 macOS 系统 SMC 自动管理。"
-                : (msg.isEmpty ? "用户取消了授权或执行失败。" : msg)
+                ? L10n.t(
+                    "Fan control has been safely returned to Apple's macOS SMC.",
+                    "风扇控制权已安全交回 macOS 系统 SMC 自动管理。"
+                )
+                : (msg.isEmpty ? L10n.t("Authorization canceled or failed.", "用户取消了授权或执行失败。") : msg)
             NSApp.activate(ignoringOtherApps: true)
             alert.runModal()
         }
@@ -1130,8 +1415,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSWorkspace.shared.open(url)
         } else {
             let alert = NSAlert()
-            alert.messageText = "暂无日志文件"
-            alert.informativeText = "请先安装并启动 SmartFan 后台服务。"
+            alert.messageText = L10n.t("No Log File Yet", "暂无日志文件")
+            alert.informativeText = L10n.t("Please install and start the SmartFan service first.", "请先安装并启动 SmartFan 后台服务。")
             NSApp.activate(ignoringOtherApps: true)
             alert.runModal()
         }
