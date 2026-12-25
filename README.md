@@ -71,7 +71,7 @@ cd SmartFan
 cp -R SmartFan.app /Applications/
 open /Applications/SmartFan.app
 ```
-Click **"安装 / 启动后台服务"** in the control panel (or run `sudo ./install.sh` in Terminal) to authorize once and start the `launchd` daemon.
+Click **Install / Start Service** in the control panel (or run `sudo ./install.sh` in Terminal) to authorize once and start the `launchd` daemon.
 
 > Tip: If you previously used Macs Fan Control or similar tools, disable its "Launch at login" setting to avoid two programs competing for SMC fan control.
 
@@ -103,7 +103,7 @@ Edit `profiles.*.curve` (`[temp_celsius, duty_percent]`) in `config.json`. The d
 
 ## Uninstall
 
-Click **"卸载服务"** in the app control panel, or run:
+Click **Uninstall Service** in the app control panel, or run:
 ```bash
 sudo ./uninstall.sh
 ```
