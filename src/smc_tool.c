@@ -81,7 +81,7 @@ static io_connect_t smc_open(void) {
     CFMutableDictionaryRef matching = IOServiceMatching("AppleSMC");
     if (!matching) return 0;
 
-    io_service_t service = IOServiceGetMatchingService(kIOMasterPortDefault, matching);
+    io_service_t service = IOServiceGetMatchingService(0, matching);
     if (!service) return 0;
 
     io_connect_t conn = 0;
@@ -226,6 +226,7 @@ static int cmd_status(io_connect_t conn) {
         "TC0E", "TC0F", "TC0P",
         "TCGC", "TCSA", "TPCD",
         "Th1H", "Th2H",
+        "TH0a", "TH0b", "TH0c", "TH0P",
         "Ts0P", "Ts1P",
         "TB0T", "TB1T", "TB2T",
         "TW0P"

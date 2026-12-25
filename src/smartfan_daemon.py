@@ -84,6 +84,15 @@ def compute_effective_temp(sensors: Dict[str, float]) -> Tuple[float, str, Dict[
         palm_eq = 55.0 + (palm - 33.0) * 3.5
         candidates.append((palm_eq, "Palm"))
 
+    ssd_vals = [sensors[k] for k in ("TH0a", "TH0b", "TH0c", "TH0P") if k in sensors]
+    ssd = max(ssd_vals) if ssd_vals else None
+    if ssd is not None and ssd > 55.0:
+        ssd_eq = 55.0 + (ssd - 55.0) * 2.5
+        candidates.append((ssd_eq, "SSD"))
+
+    heatsink_vals = [sensors[k] for k in ("Th1H", "Th2H") if k in sensors]
+    heatsink = max(heatsink_vals) if heatsink_vals else None
+
     eff_temp, driver = max(candidates, key=lambda x: x[0])
 
     summary = {
@@ -92,6 +101,8 @@ def compute_effective_temp(sensors: Dict[str, float]) -> Tuple[float, str, Dict[
         "cpu_peci": round(cpu_peci, 1),
         "gpu": round(gpu, 1) if gpu is not None else None,
         "pch": round(pch, 1) if pch is not None else None,
+        "ssd": round(ssd, 1) if ssd is not None else None,
+        "heatsink": round(heatsink, 1) if heatsink is not None else None,
         "battery": round(batt, 1) if batt is not None else None,
         "palm": round(palm, 1) if palm is not None else None,
     }
@@ -125,6 +136,7 @@ class SmartFanController:
         self.last_target_rpm: Dict[int, float] = {}
         self.power_source: str = "ac"
         self.last_power_check: float = 0.0
+        self.last_tick_wall: Optional[float] = None
         self.in_auto_mode: bool = False
 
     def update_config(self, config: dict) -> None:
@@ -197,6 +209,7 @@ class SmartFanController:
             }
 
         is_full_blast = (mode == "full_blast") or emergency
+        is_manual = (mode == "manual") and not emergency
         profile = profiles.get(mode) or profiles.get("balanced")
         curve = profile["curve"]
 
@@ -205,7 +218,15 @@ class SmartFanController:
         if power_source == "battery" and mode in ("balanced", "silent"):
             temp_for_curve -= float(self.config.get("battery_temp_offset_c", 3.0))
 
-        base_pct = 100.0 if is_full_blast else interpolate_curve(temp_for_curve, curve)
+        if is_full_blast:
+            base_pct = 100.0
+        elif is_manual:
+            manual_rpm = float(self.config.get("manual_rpm", 3200))
+            ref_min = float(fans[0]["min"]) if fans else 2160.0
+            ref_max = float(fans[0]["max"]) if fans else 6156.0
+            base_pct = max(0.0, min(100.0, (manual_rpm - ref_min) / max(1.0, ref_max - ref_min) * 100.0))
+        else:
+            base_pct = interpolate_curve(temp_for_curve, curve)
 
         hyst_rpm = float(self.config.get("hysteresis_rpm", 80))
         max_up = float(self.config.get("max_ramp_up_rpm", 450))
@@ -218,18 +239,24 @@ class SmartFanController:
             mn = float(fan["min"])
             mx = float(fan["max"])
 
-            pct = base_pct
-            if fid == 1 and not is_full_blast and 0.0 < pct < 95.0:
-                pct = max(0.0, pct + right_offset)
+            if is_manual:
+                per_fan = self.config.get("manual_rpm_fans", {})
+                desired = float(per_fan.get(str(fid), self.config.get("manual_rpm", 3200)))
+                desired = max(mn, min(mx, desired))
+                pct = (desired - mn) / max(1.0, mx - mn) * 100.0
+            else:
+                pct = base_pct
+                if fid == 1 and not is_full_blast and 0.0 < pct < 95.0:
+                    pct = max(0.0, pct + right_offset)
+                desired = mn + (mx - mn) * (pct / 100.0)
 
-            desired = mn + (mx - mn) * (pct / 100.0)
             prev = self.last_target_rpm.get(fid, float(fan.get("actual", mn)))
 
             if is_full_blast:
                 final_rpm = mx
             else:
-                # Hysteresis: ignore tiny oscillations unless snapping to min or max
-                at_extreme = (pct <= 0.1) or (pct >= 99.9)
+                # Hysteresis: ignore tiny oscillations unless snapping to min or max or manual
+                at_extreme = is_manual or (pct <= 0.1) or (pct >= 99.9)
                 if not at_extreme and abs(desired - prev) < hyst_rpm:
                     final_rpm = prev
                 else:
@@ -258,13 +285,27 @@ class SmartFanController:
 
     def step(self) -> dict:
         now = time.time()
-        if now - self.last_power_check >= 10.0:
+        interval = float(self.config.get("poll_interval_sec", 2.0))
+        woke_from_sleep = (
+            self.last_tick_wall is not None
+            and (now - self.last_tick_wall) > max(12.0, interval * 5.0)
+        )
+        self.last_tick_wall = now
+
+        if woke_from_sleep or (now - self.last_power_check >= 10.0):
             self.power_source = get_power_source()
             self.last_power_check = now
 
         hw = self.smc_status()
         fans = hw.get("fans", [])
         sensors = hw.get("sensors", {})
+
+        # Smooth wake recovery: reset stale pre-sleep EMA and seed from actual RPM
+        if woke_from_sleep:
+            log("System wake detected — smoothing fan re-engagement")
+            self.ema_temp = None
+            for fan in fans:
+                self.last_target_rpm[int(fan["id"])] = float(fan.get("actual", fan.get("min", 2000)))
 
         decision = self.compute_targets(fans, sensors, self.power_source)
 

@@ -5,9 +5,10 @@
   "emergency_cpu_max_c" : 92,
   "emergency_peci_c" : 94,
   "hysteresis_rpm" : 80,
+  "manual_rpm" : 3500,
   "max_ramp_down_rpm" : 250,
   "max_ramp_up_rpm" : 450,
-  "mode" : "performance",
+  "mode" : "manual",
   "poll_interval_sec" : 2,
   "profiles" : {
     "balanced" : {

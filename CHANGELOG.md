@@ -1,5 +1,15 @@
 # Changelog
 
+## [v2.0.0] - 2026-12-25
+
+### Added
+- **Live Thermal Curve Chart**: Real-time piecewise curve visualization with a glowing operating-point indicator inside the Control Panel.
+- **Manual Constant RPM Mode (`manual`)**: Drag the slider in the Control Panel (or run `smartfan mode manual --rpm 3500`) to hold any custom RPM while keeping `>= 92°C` emergency protection active.
+- **Two-Line Compact Menu Bar & Custom Sensor Selector**: Displays both temperature and fan RPM stacked in two compact lines (`46° / 2.2k`), with selectable sensor (CPU Avg, CPU Max, PECI, iGPU, SSD, Battery, Palm Rest).
+- **One-Click Launch at Login**: Toggle auto-start for the menu bar app via user `LaunchAgents` (no `sudo` required).
+- **Internal SSD & Heatsink Thermal Monitoring**: Reads native AppleSMC `TH0a`/`TH0b`/`TH0c` SSD sensors and `Th1H`/`Th2H` heatsink sensors, fusing SSD thermal protection (`> 55°C`) into the daemon.
+- **Sleep / Wake Smooth Re-Engagement**: Detects macOS sleep/wake transitions to reset stale pre-sleep EMA state and smoothly re-engage fans without post-wake spikes.
+
 ## [v1.3.2] - 2026-12-25
 
 ### Fixed

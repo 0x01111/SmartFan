@@ -66,6 +66,7 @@ def render_status() -> str:
     pch = sensors.get("TPCD", 0.0)
     batt = max([sensors[k] for k in ("TB0T", "TB1T", "TB2T") if k in sensors] or [0.0])
     palm = max([sensors[k] for k in ("Ts0P", "Ts1P") if k in sensors] or [0.0])
+    ssd = max([sensors[k] for k in ("TH0a", "TH0b", "TH0c", "TH0P") if k in sensors] or [0.0])
 
     lines.append("")
     lines.append("温度传感器:")
@@ -73,7 +74,7 @@ def render_status() -> str:
         f"  CPU 核心: 均值 {cpu_avg:.1f}°C / 最高 {cpu_max:.1f}°C  |  PECI: {peci:.1f}°C  |  iGPU: {gpu:.1f}°C"
     )
     lines.append(
-        f"  PCH 芯片: {pch:.1f}°C  |  电池: {batt:.1f}°C  |  掌托: {palm:.1f}°C"
+        f"  SSD 硬盘: {ssd:.1f}°C  |  PCH 芯片: {pch:.1f}°C  |  电池: {batt:.1f}°C  |  掌托: {palm:.1f}°C"
     )
 
     lines.append("")
@@ -114,13 +115,15 @@ def cmd_watch(args) -> int:
 
 def cmd_mode(args) -> int:
     cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-    valid = list(cfg.get("profiles", {}).keys()) + ["auto"]
+    valid = list(cfg.get("profiles", {}).keys()) + ["manual", "auto"]
     if args.name is None:
         print(f"当前模式: {cfg.get('mode')}")
         print("可选模式:")
         for k, v in cfg.get("profiles", {}).items():
             mark = "*" if k == cfg.get("mode") else " "
             print(f"  {mark} {k:<12} - {v.get('description', '')}")
+        mark = "*" if cfg.get("mode") == "manual" else " "
+        print(f"  {mark} {'manual':<12} - 手动定速模式 (当前设定: {cfg.get('manual_rpm', 3500)} RPM)")
         mark = "*" if cfg.get("mode") == "auto" else " "
         print(f"  {mark} {'auto':<12} - 交回苹果系统 SMC 原厂控制")
         return 0
@@ -130,10 +133,13 @@ def cmd_mode(args) -> int:
         return 1
 
     cfg["mode"] = args.name
+    if args.rpm is not None:
+        cfg["manual_rpm"] = int(args.rpm)
     tmp = CONFIG_PATH.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, CONFIG_PATH)
-    print(f"已切换模式为: {args.name}（守护进程将在 2 秒内自动热生效）")
+    extra = f" ({cfg.get('manual_rpm')} RPM)" if args.name == "manual" else ""
+    print(f"已切换模式为: {args.name}{extra}（守护进程将在 2 秒内自动热生效）")
     return 0
 
 
@@ -174,8 +180,9 @@ def main() -> int:
     p_watch = sub.add_parser("watch", help="实时监控面板")
     p_watch.add_argument("-i", "--interval", type=float, default=2.0, help="刷新间隔秒数")
 
-    p_mode = sub.add_parser("mode", help="查看或切换温控模式 (balanced/silent/performance/full_blast/auto)")
+    p_mode = sub.add_parser("mode", help="查看或切换温控模式 (balanced/silent/performance/manual/full_blast/auto)")
     p_mode.add_argument("name", nargs="?", help="目标模式名")
+    p_mode.add_argument("--rpm", type=int, default=None, help="手动定速模式下的目标转速 (RPM)")
 
     sub.add_parser("test", help="预览各模式在不同温度下的目标转速")
 

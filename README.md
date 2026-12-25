@@ -4,12 +4,12 @@
 
 [![Platform](https://img.shields.io/badge/platform-macOS%2012%2B%20(Intel)-blue.svg)](#compatibility--disclaimer)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.3.2-orange.svg)](https://github.com/0x01111/SmartFan/releases)
+[![Release](https://img.shields.io/badge/release-v2.0.0-orange.svg)](https://github.com/0x01111/SmartFan/releases)
 
 A lightweight, open-source, multi-sensor intelligent fan control suite for **Intel Macs**, featuring:
 - **Native AppleSMC CLI (`smc-tool`)**: Pure C + IOKit, zero external dependencies
 - **Smart Fan Daemon (`smartfan_daemon.py`)**: Python 3 stdlib + `launchd` background service
-- **Native Color Menu Bar App (`SmartFan.app`)**: Swift + AppKit with automatic English / Simplified Chinese localization, 6 status bar color themes, gradient fan gauges, and color-coded sensor cards
+- **Native Color Menu Bar App (`SmartFan.app`)**: Swift + AppKit with automatic English / Simplified Chinese localization, two-line compact menu bar, live thermal curve chart, manual RPM slider, 6 color themes, Launch at Login toggle, and 8 color-coded sensor cards (including SSD & Heatsink)
 - **CLI Controller (`smartfan`)**: Live terminal dashboard, curve preview, and passwordless hot mode switching
 
 > **Compatibility & Disclaimer**
@@ -34,13 +34,14 @@ A lightweight, open-source, multi-sensor intelligent fan control suite for **Int
 | Feature | **SmartFan (This Project)** | **Macs Fan Control (Free)** | **macOS Default SMC** |
 | :--- | :---: | :---: | :---: |
 | **Price & License** | Free & Open Source (MIT) | Free (Presets require Pro) | Built-in |
-| **Multi-Sensor Fusion** (CPU + PECI + iGPU + PCH + Battery + Palm) | Yes | No (1 sensor per fan) | Partial (opaque) |
-| **Multi-Point Non-Linear Curve** | Yes (5-point piecewise) | No (single linear ramp) | Fixed by Apple |
+| **Multi-Sensor Fusion** (CPU + PECI + iGPU + SSD + PCH + Battery + Palm) | Yes | No (1 sensor per fan) | Partial (opaque) |
+| **Multi-Point Non-Linear Curve & Live Chart** | Yes (5-point piecewise + live chart) | No (single linear ramp) | Fixed by Apple |
 | **Asymmetric EMA + Hysteresis + Rate Limiting** | Yes (fast up, smooth down) | Basic tendency | Yes |
 | **AC vs. Battery Auto-Adaptation** | Yes (`+3°C` quieter on battery) | No | Partial |
-| **Multiple Saved Presets & Instant Switching** | Yes (5 modes, hot-reload) | Pro only | No |
+| **Multiple Saved Presets & Manual RPM Slider** | Yes (6 modes, hot-reload) | Pro only | No |
+| **Sleep / Wake Smooth Re-Engagement** | Yes | Yes | Built-in |
 | **Emergency Thermal Override & Exit Failsafe** | Yes (`>=92°C` full blast + auto restore) | Yes | Built-in |
-| **Native Menu Bar App with Dynamic Color Themes** | Yes (6 themes + thermal colors) | Monochrome icon | No |
+| **Two-Line Compact Color Menu Bar + Launch at Login** | Yes (6 themes + selectable sensor) | Monochrome icon | No |
 | **CLI & Scriptable JSON Config** | Yes (`smartfan` + `config.json`) | No | No |
 | **Apple Silicon (M-series) Support** | Not yet | Yes | Built-in |
 
@@ -55,6 +56,7 @@ Switch modes anytime from the menu bar, control panel, or CLI (hot-reloads withi
 | **`balanced`** (Default) | 55°C | 88°C | Daily use — whisper-quiet under light load, smooth active cooling under load |
 | **`silent`** | 62°C | 93°C | Nighttime, meetings, reading, and light browsing |
 | **`performance`** | 48°C | 83°C | Compiling, video rendering, and sustained heavy workloads |
+| **`manual`** | Fixed RPM | Fixed RPM | Hold fans at any custom RPM via slider or CLI (`>=92°C` failsafe still active) |
 | **`full_blast`** | Immediate | Immediate | 100% maximum RPM on all fans for rapid cooling |
 | **`auto`** | System SMC | System SMC | Hands fan control completely back to macOS default SMC |
 
@@ -66,7 +68,7 @@ Switch modes anytime from the menu bar, control panel, or CLI (hot-reloads withi
 ## Quick Start
 
 ### Option A: Download Prebuilt Installer (Recommended)
-1. Download **`SmartFan-v1.3.2-macOS-Intel.dmg`** from [GitHub Releases](https://github.com/0x01111/SmartFan/releases).
+1. Download **`SmartFan-v2.0.0-macOS-Intel.dmg`** from [GitHub Releases](https://github.com/0x01111/SmartFan/releases).
 2. Open the `.dmg` and drag **`SmartFan.app`** into **Applications**.
 3. Open **`SmartFan.app`** (on first launch, right-click → **Open** if macOS warns about an ad-hoc signed app).
 4. Click **Install / Start Service** in the control panel and enter your admin password once.
@@ -101,9 +103,10 @@ smartfan watch             # Live-refreshing terminal monitor
 smartfan mode              # List available modes
 smartfan mode silent       # Switch to silent mode (hot-reloads in 2s)
 smartfan mode balanced     # Switch to balanced mode
-smartfan mode performance  # Switch to performance mode
-smartfan mode full_blast   # Spin all fans at 100% max RPM
-smartfan mode auto         # Restore Apple SMC automatic control
+smartfan mode performance        # Switch to performance mode
+smartfan mode manual --rpm 3500  # Hold fans at a fixed custom RPM
+smartfan mode full_blast         # Spin all fans at 100% max RPM
+smartfan mode auto               # Restore Apple SMC automatic control
 smartfan test              # Preview target RPMs across temperatures
 smartfan log               # View daemon logs
 ```

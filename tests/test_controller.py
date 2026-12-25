@@ -97,6 +97,28 @@ class TestSmartFanController(unittest.TestCase):
         self.assertEqual(d["targets"][0], 6156)
         self.assertEqual(d["targets"][1], 5700)
 
+    def test_manual_rpm_mode_and_emergency_override(self):
+        cfg = dict(self.cfg)
+        cfg["mode"] = "manual"
+        cfg["manual_rpm"] = 3500
+        ctrl = SmartFanController(cfg, dry_run=True)
+        ctrl.last_target_rpm = {0: 3400.0, 1: 3400.0}
+        d = ctrl.compute_targets(MOCK_FANS, {"TC1C": 50.0, "TC2C": 50.0, "TC0E": 50.0}, "ac")
+        self.assertEqual(d["mode"], "manual")
+        self.assertEqual(d["targets"][0], 3500)
+        self.assertEqual(d["targets"][1], 3500)
+        # Emergency still overrides manual mode at >= 92C
+        d_hot = ctrl.compute_targets(MOCK_FANS, {"TC1C": 93.0, "TC2C": 60.0, "TC0E": 85.0}, "ac")
+        self.assertTrue(d_hot["emergency"])
+        self.assertEqual(d_hot["targets"][0], 6156)
+
+    def test_ssd_sensor_fusion(self):
+        sensors = {"TC1C": 45.0, "TC2C": 45.0, "TC0E": 45.0, "TH0a": 65.0}
+        eff, driver, summary = compute_effective_temp(sensors)
+        self.assertEqual(driver, "SSD")
+        self.assertEqual(summary["ssd"], 65.0)
+        self.assertAlmostEqual(eff, 55.0 + (65.0 - 55.0) * 2.5)
+
 
 if __name__ == "__main__":
     unittest.main()
