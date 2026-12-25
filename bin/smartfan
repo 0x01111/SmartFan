@@ -1,0 +1,200 @@
+#!/usr/bin/python3
+"""
+smartfan - CLI tool to monitor and control the SmartFan daemon.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+SMC_TOOL = BASE_DIR / "bin" / "smc-tool"
+CONFIG_PATH = BASE_DIR / "config.json"
+STATE_PATH = Path("/tmp/smartfan_state.json")
+LOG_PATH = Path("/var/log/smartfan.log")
+
+
+def read_daemon_state():
+    if not STATE_PATH.exists():
+        return None
+    try:
+        with open(STATE_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if time.time() - data.get("timestamp", 0) > 15:
+            return None
+        return data
+    except Exception:
+        return None
+
+
+def read_hw_status():
+    out = subprocess.check_output([str(SMC_TOOL), "status"], timeout=3, text=True)
+    return json.loads(out)
+
+
+def render_status() -> str:
+    cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    state = read_daemon_state()
+    hw = read_hw_status()
+
+    lines = []
+    lines.append("=== SmartFan 状态 ===")
+    if state:
+        power_label = "插电 (AC)" if state.get("power_source") == "ac" else "电池 (Battery)"
+        mode = state.get("mode", cfg.get("mode"))
+        emerg = " [⚠️ 高温保护全速]" if state.get("emergency") else ""
+        lines.append(f"守护进程: 运行中 (PID {state.get('pid')})")
+        lines.append(f"当前模式: {mode}{emerg}  |  电源: {power_label}")
+        duty = state.get("duty_pct")
+        duty_str = f"{duty:.1f}%" if duty is not None else "系统自动"
+        lines.append(
+            f"有效温度: {state.get('ema_temp')}°C (瞬时 {state.get('raw_temp')}°C, 主导: {state.get('driver')})  |  目标占空比: {duty_str}"
+        )
+    else:
+        lines.append(f"守护进程: 未运行 (配置模式: {cfg.get('mode')})")
+
+    sensors = hw.get("sensors", {})
+    cores = [sensors[k] for k in ("TC1C", "TC2C", "TC3C", "TC4C") if k in sensors]
+    cpu_avg = sum(cores) / len(cores) if cores else 0.0
+    cpu_max = max(cores) if cores else 0.0
+    peci = max(sensors.get("TC0E", 0.0), sensors.get("TC0F", 0.0))
+    gpu = sensors.get("TCGC", 0.0)
+    pch = sensors.get("TPCD", 0.0)
+    batt = max([sensors[k] for k in ("TB0T", "TB1T", "TB2T") if k in sensors] or [0.0])
+    palm = max([sensors[k] for k in ("Ts0P", "Ts1P") if k in sensors] or [0.0])
+
+    lines.append("")
+    lines.append("温度传感器:")
+    lines.append(
+        f"  CPU 核心: 均值 {cpu_avg:.1f}°C / 最高 {cpu_max:.1f}°C  |  PECI: {peci:.1f}°C  |  iGPU: {gpu:.1f}°C"
+    )
+    lines.append(
+        f"  PCH 芯片: {pch:.1f}°C  |  电池: {batt:.1f}°C  |  掌托: {palm:.1f}°C"
+    )
+
+    lines.append("")
+    lines.append("风扇转速:")
+    for fan in hw.get("fans", []):
+        fid = fan["id"]
+        name = fan["name"]
+        ac = fan["actual"]
+        tg = fan["target"]
+        mn = fan["min"]
+        mx = fan["max"]
+        mode_str = "手动/智能" if fan["forced"] else "系统自动"
+        pct = max(0.0, min(100.0, (ac - mn) / (mx - mn) * 100.0)) if mx > mn else 0.0
+        lines.append(
+            f"  Fan {fid} ({name:<10}): {ac:6.0f} RPM (目标 {tg:4.0f}, 范围 {mn:.0f}~{mx:.0f}, {pct:4.0f}%, {mode_str})"
+        )
+
+    return "\n".join(lines)
+
+
+def cmd_status(_args) -> int:
+    print(render_status())
+    return 0
+
+
+def cmd_watch(args) -> int:
+    try:
+        while True:
+            sys.stdout.write("\033[2J\033[H")
+            print(render_status())
+            print("\n按 Ctrl+C 退出实时监控...")
+            sys.stdout.flush()
+            time.sleep(args.interval)
+    except KeyboardInterrupt:
+        print()
+    return 0
+
+
+def cmd_mode(args) -> int:
+    cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    valid = list(cfg.get("profiles", {}).keys()) + ["auto"]
+    if args.name is None:
+        print(f"当前模式: {cfg.get('mode')}")
+        print("可选模式:")
+        for k, v in cfg.get("profiles", {}).items():
+            mark = "*" if k == cfg.get("mode") else " "
+            print(f"  {mark} {k:<12} - {v.get('description', '')}")
+        mark = "*" if cfg.get("mode") == "auto" else " "
+        print(f"  {mark} {'auto':<12} - 交回苹果系统 SMC 原厂控制")
+        return 0
+
+    if args.name not in valid:
+        print(f"无效模式 '{args.name}'，可选: {', '.join(valid)}", file=sys.stderr)
+        return 1
+
+    cfg["mode"] = args.name
+    tmp = CONFIG_PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, CONFIG_PATH)
+    print(f"已切换模式为: {args.name}（守护进程将在 2 秒内自动热生效）")
+    return 0
+
+
+def cmd_test(_args) -> int:
+    sys.path.insert(0, str(BASE_DIR / "src"))
+    from smartfan_daemon import interpolate_curve
+
+    cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    print("各模式温控曲线预览（左风扇 2160~6156 RPM）:")
+    temps = [45, 55, 60, 65, 70, 75, 80, 85, 88, 92]
+    header = f"{'模式':<12}" + "".join(f"{t:>5}°" for t in temps)
+    print(header)
+    print("-" * (len(header) + 2))
+    for name, prof in cfg["profiles"].items():
+        row = f"{name:<12}"
+        for t in temps:
+            pct = interpolate_curve(t, prof["curve"])
+            rpm = 2160 + (6156 - 2160) * (pct / 100.0)
+            row += f"{rpm:6.0f}"
+        print(row)
+    return 0
+
+
+def cmd_log(args) -> int:
+    if not LOG_PATH.exists():
+        print(f"日志文件尚未生成: {LOG_PATH}")
+        return 0
+    subprocess.run(["/usr/bin/tail", "-n", str(args.lines), str(LOG_PATH)], check=False)
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="smartfan", description="MacBook 智能风扇温控工具")
+    sub = parser.add_subparsers(dest="cmd")
+
+    sub.add_parser("status", help="查看当前温度、风扇转速与运行模式")
+
+    p_watch = sub.add_parser("watch", help="实时监控面板")
+    p_watch.add_argument("-i", "--interval", type=float, default=2.0, help="刷新间隔秒数")
+
+    p_mode = sub.add_parser("mode", help="查看或切换温控模式 (balanced/silent/performance/auto)")
+    p_mode.add_argument("name", nargs="?", help="目标模式名")
+
+    sub.add_parser("test", help="预览各模式在不同温度下的目标转速")
+
+    p_log = sub.add_parser("log", help="查看守护进程日志")
+    p_log.add_argument("-n", "--lines", type=int, default=30, help="显示最近 N 行")
+
+    args = parser.parse_args()
+    if args.cmd in (None, "status"):
+        return cmd_status(args)
+    if args.cmd == "watch":
+        return cmd_watch(args)
+    if args.cmd == "mode":
+        return cmd_mode(args)
+    if args.cmd == "test":
+        return cmd_test(args)
+    if args.cmd == "log":
+        return cmd_log(args)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

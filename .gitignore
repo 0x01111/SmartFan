@@ -1,0 +1,18 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Build artifacts
+SmartFan.app/
+bin/smc-tool
+
+# Generated / local backup files
+com.local.smartfan.plist
+*.bak
+*.tmp
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/

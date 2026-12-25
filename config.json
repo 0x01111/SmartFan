@@ -1,0 +1,90 @@
+{
+  "battery_temp_offset_c" : 3,
+  "ema_alpha_down" : 0.17999999999999999,
+  "ema_alpha_up" : 0.45000000000000001,
+  "emergency_cpu_max_c" : 92,
+  "emergency_peci_c" : 94,
+  "hysteresis_rpm" : 80,
+  "max_ramp_down_rpm" : 250,
+  "max_ramp_up_rpm" : 450,
+  "mode" : "performance",
+  "poll_interval_sec" : 2,
+  "profiles" : {
+    "balanced" : {
+      "curve" : [
+        [
+          55,
+          0
+        ],
+        [
+          65,
+          20
+        ],
+        [
+          75,
+          50
+        ],
+        [
+          83,
+          80
+        ],
+        [
+          88,
+          100
+        ]
+      ],
+      "description" : "均衡模式：日常静音，中高负载平滑积极散热"
+    },
+    "performance" : {
+      "curve" : [
+        [
+          48,
+          10
+        ],
+        [
+          58,
+          35
+        ],
+        [
+          68,
+          65
+        ],
+        [
+          78,
+          90
+        ],
+        [
+          83,
+          100
+        ]
+      ],
+      "description" : "性能强冷模式：更早提速，适合编译、视频渲染或高负载"
+    },
+    "silent" : {
+      "curve" : [
+        [
+          62,
+          0
+        ],
+        [
+          72,
+          18
+        ],
+        [
+          80,
+          45
+        ],
+        [
+          88,
+          80
+        ],
+        [
+          93,
+          100
+        ]
+      ],
+      "description" : "静音模式：尽可能压低风噪，适合夜间或轻度办公"
+    }
+  },
+  "right_fan_offset_pct" : -3
+}
