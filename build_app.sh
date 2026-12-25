@@ -6,22 +6,32 @@ APP_DIR="${BASE_DIR}/SmartFan.app"
 CONTENTS="${APP_DIR}/Contents"
 MACOS_DIR="${CONTENTS}/MacOS"
 RES_DIR="${CONTENTS}/Resources"
+VERSION="${SMARTFAN_VERSION:-1.1.0}"
 
-# Also ensure native smc-tool is compiled
-if [[ ! -x "${BASE_DIR}/bin/smc-tool" ]]; then
-  echo "Compiling bin/smc-tool..."
-  mkdir -p "${BASE_DIR}/bin"
-  clang -O2 -Wall -framework IOKit -framework CoreFoundation -lm \
-    "${BASE_DIR}/src/smc_tool.c" -o "${BASE_DIR}/bin/smc-tool"
-fi
+# Build Intel x86_64 smc-tool (works on both Intel and Apple Silicon build hosts)
+echo "Compiling bin/smc-tool (x86_64)..."
+mkdir -p "${BASE_DIR}/bin"
+clang -O2 -arch x86_64 -mmacosx-version-min=12.0 -Wall \
+  -framework IOKit -framework CoreFoundation -lm \
+  "${BASE_DIR}/src/smc_tool.c" -o "${BASE_DIR}/bin/smc-tool"
 
 rm -rf "${APP_DIR}"
-mkdir -p "${MACOS_DIR}" "${RES_DIR}"
+mkdir -p "${MACOS_DIR}" "${RES_DIR}/bin" "${RES_DIR}/src"
 
-echo "Compiling SmartFan.app..."
-swiftc -O -framework Cocoa -framework Foundation \
+echo "Compiling SmartFan.app (x86_64)..."
+swiftc -O -target x86_64-apple-macos12.0 -framework Cocoa -framework Foundation \
   "${BASE_DIR}/src/SmartFanApp.swift" \
   -o "${MACOS_DIR}/SmartFan"
+
+# Bundle all runtime files inside SmartFan.app/Contents/Resources so the .app is 100% self-contained
+cp "${BASE_DIR}/bin/smc-tool" "${RES_DIR}/bin/smc-tool"
+cp "${BASE_DIR}/bin/smartfan" "${RES_DIR}/bin/smartfan"
+cp "${BASE_DIR}/src/smartfan_daemon.py" "${RES_DIR}/src/smartfan_daemon.py"
+cp "${BASE_DIR}/config.json" "${RES_DIR}/config.json"
+cp "${BASE_DIR}/com.local.smartfan.plist.template" "${RES_DIR}/com.local.smartfan.plist.template"
+cp "${BASE_DIR}/install.sh" "${RES_DIR}/install.sh"
+cp "${BASE_DIR}/uninstall.sh" "${RES_DIR}/uninstall.sh"
+chmod +x "${RES_DIR}/bin/smc-tool" "${RES_DIR}/bin/smartfan" "${RES_DIR}/src/smartfan_daemon.py" "${RES_DIR}/install.sh" "${RES_DIR}/uninstall.sh"
 
 cat > "${CONTENTS}/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -29,7 +39,7 @@ cat > "${CONTENTS}/Info.plist" << EOF
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
-    <string>zh_CN</string>
+    <string>en</string>
     <key>CFBundleExecutable</key>
     <string>SmartFan</string>
     <key>CFBundleIdentifier</key>
@@ -43,17 +53,15 @@ cat > "${CONTENTS}/Info.plist" << EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>LSMinimumSystemVersion</key>
     <string>12.0</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
-    <key>SmartFanBaseDir</key>
-    <string>${BASE_DIR}</string>
 </dict>
 </plist>
 EOF
@@ -61,4 +69,4 @@ EOF
 # Ad-hoc sign so macOS LaunchServices is happy
 codesign --force --deep --sign - "${APP_DIR}" 2>/dev/null || true
 
-echo "Built: ${APP_DIR}"
+echo "Built self-contained app: ${APP_DIR}"

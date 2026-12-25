@@ -4,7 +4,7 @@
 
 [![Platform](https://img.shields.io/badge/platform-macOS%2012%2B%20(Intel)-blue.svg)](#兼容性与免责声明)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.0.0-orange.svg)](https://github.com/0x01111/SmartFan/releases)
+[![Release](https://img.shields.io/badge/release-v1.1.0-orange.svg)](https://github.com/0x01111/SmartFan/releases)
 
 轻量、开源、原生多传感器融合的 **Intel Mac 智能风扇温控套件**，包含：
 - **原生 AppleSMC 控制工具（`smc-tool`）**：纯 C + IOKit，零第三方依赖
@@ -54,20 +54,25 @@
 
 ## 快速开始
 
-### 环境要求
-- Intel Mac + macOS 12+
-- Xcode Command Line Tools（提供 `clang` 和 `swiftc`，如未安装可运行 `xcode-select --install`）
+### 方式一：直接下载安装包（推荐，免编译）
+1. 前往 [GitHub Releases](https://github.com/0x01111/SmartFan/releases) 下载 **`SmartFan-v1.1.0-macOS-Intel.dmg`**。
+2. 双击打开 `.dmg`，将 **`SmartFan.app`** 拖入 **Applications（应用程序）**。
+3. 打开 **`SmartFan.app`**（首次打开若系统提示未公证签名，右键 App 选择「打开」即可）。
+4. 在控制面板中点击 **「安装 / 启动后台服务」**，输入一次管理员密码即可完成安装。
 
-### 1. 编译原生工具与菜单栏 App
+### 方式二：从源码编译
+环境要求：Intel Mac（macOS 12+）及 Xcode Command Line Tools（`xcode-select --install`）。
+
 ```bash
 git clone https://github.com/0x01111/SmartFan.git
 cd SmartFan
 ./build_app.sh
+# 可选：生成 .dmg 和 .zip 安装包到 dist/
+./package_dmg.sh
 ```
 
-### 2. 启动菜单栏 App 并安装后台服务
 ```bash
-# 可选：复制到应用程序目录
+# 复制到应用程序目录并启动
 cp -R SmartFan.app /Applications/
 open /Applications/SmartFan.app
 ```

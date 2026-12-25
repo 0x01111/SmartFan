@@ -274,15 +274,47 @@ final class SensorTileView: NSView {
 
 final class SmartFanBackend {
     let baseDir: String
-    var smcToolPath: String { baseDir + "/bin/smc-tool" }
-    var configPath: String { baseDir + "/config.json" }
-    var installScriptPath: String { baseDir + "/install.sh" }
-    var uninstallScriptPath: String { baseDir + "/uninstall.sh" }
+    let resourceDir: String?
+    var smcToolPath: String {
+        if let r = resourceDir, FileManager.default.isExecutableFile(atPath: r + "/bin/smc-tool") {
+            return r + "/bin/smc-tool"
+        }
+        return baseDir + "/bin/smc-tool"
+    }
+    var configPath: String {
+        if FileManager.default.fileExists(atPath: "/usr/local/share/smartfan/config.json") {
+            return "/usr/local/share/smartfan/config.json"
+        }
+        if FileManager.default.fileExists(atPath: baseDir + "/config.json") {
+            return baseDir + "/config.json"
+        }
+        if let r = resourceDir, FileManager.default.fileExists(atPath: r + "/config.json") {
+            return r + "/config.json"
+        }
+        return baseDir + "/config.json"
+    }
+    var installScriptPath: String {
+        if let r = resourceDir, FileManager.default.isExecutableFile(atPath: r + "/install.sh") {
+            return r + "/install.sh"
+        }
+        return baseDir + "/install.sh"
+    }
+    var uninstallScriptPath: String {
+        if let r = resourceDir, FileManager.default.isExecutableFile(atPath: r + "/uninstall.sh") {
+            return r + "/uninstall.sh"
+        }
+        return baseDir + "/uninstall.sh"
+    }
     let statePath = "/tmp/smartfan_state.json"
     let logPath = "/var/log/smartfan.log"
 
     init() {
         let fm = FileManager.default
+        self.resourceDir = Bundle.main.resourcePath
+        if fm.fileExists(atPath: "/usr/local/share/smartfan/config.json") {
+            self.baseDir = "/usr/local/share/smartfan"
+            return
+        }
         if let configured = Bundle.main.infoDictionary?["SmartFanBaseDir"] as? String,
            !configured.isEmpty,
            fm.fileExists(atPath: configured + "/config.json") {
@@ -294,7 +326,7 @@ final class SmartFanBackend {
             self.baseDir = bundleParent
             return
         }
-        self.baseDir = "/usr/local/share/smartfan"
+        self.baseDir = Bundle.main.resourcePath ?? "/usr/local/share/smartfan"
     }
 
     func fetchSnapshot() -> Snapshot {

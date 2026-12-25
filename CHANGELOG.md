@@ -1,5 +1,15 @@
 # Changelog
 
+## [v1.1.0] - 2026-12-25
+
+### Added
+- Self-contained `SmartFan.app` bundling `smc-tool`, daemon, CLI, and install/uninstall scripts inside `Contents/Resources/` (no Xcode Command Line Tools required for end users).
+- Automated `.dmg` and `.zip` installer packager (`package_dmg.sh`).
+- GitHub Actions Release workflow (`.github/workflows/release.yml`) that builds and publishes `SmartFan-v*-macOS-Intel.dmg` and `.zip` automatically on version tags.
+
+### Changed
+- `install.sh` now installs runtime files cleanly to `/usr/local/share/smartfan` and preserves existing user `config.json`.
+
 ## [v1.0.0] - 2026-12-25
 
 ### Added

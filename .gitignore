@@ -6,6 +6,7 @@
 # Build artifacts
 SmartFan.app/
 bin/smc-tool
+dist/
 
 # Generated / local backup files
 com.local.smartfan.plist

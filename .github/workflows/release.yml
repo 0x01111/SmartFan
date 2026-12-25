@@ -1,0 +1,45 @@
+name: Build & Release macOS Installer
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run unit tests
+        run: /usr/bin/python3 -m unittest discover -s tests -v
+
+      - name: Build self-contained SmartFan.app and package DMG/ZIP
+        env:
+          SMARTFAN_VERSION: ${{ github.ref_name }}
+        run: |
+          chmod +x build_app.sh package_dmg.sh install.sh uninstall.sh bin/smartfan src/smartfan_daemon.py
+          ./package_dmg.sh "${SMARTFAN_VERSION#v}"
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.dmg
+            dist/*.zip
+          body: |
+            ### SmartFan ${{ github.ref_name }} (macOS Intel)
+
+            **Zero-build installation**:
+            1. Download **`SmartFan-${{ github.ref_name }}-macOS-Intel.dmg`** below.
+            2. Open the DMG and drag **`SmartFan.app`** into **Applications**.
+            3. Launch **`SmartFan.app`** (if macOS Gatekeeper warns on first open because it is ad-hoc signed, right-click → **Open**).
+            4. Click **Install / Start Service** in the control panel and enter your macOS password once.
+
+            > Designed for **Intel Macs** (macOS 12+). Apple Silicon (M-series) is not currently supported.
