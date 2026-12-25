@@ -1,96 +1,117 @@
 # SmartFan
 
-轻量、开源、原生多传感器融合的 **Intel Mac 智能风扇温控套件**，包含：
-- **原生 AppleSMC 控制工具**（C + IOKit，零第三方依赖）
-- **智能温控后台守护进程**（Python 3 标准库 + `launchd`）
-- **彩色原生菜单栏 App**（Swift + AppKit，实时监控 + 一键切换模式 + 6 种状态栏主题配色）
-- **命令行工具 `smartfan`**（终端状态查看、实时刷新、曲线预览、免 `sudo` 热切换）
+[English](README.md) | [简体中文](README.zh-CN.md)
 
-> **兼容性与免责声明**
-> - 当前版本面向 **Intel 芯片 Mac（AppleSMC `fpe2` / `sp78` 键值）**，已在 `MacBookPro11,4`（macOS 12 Monterey）实测通过。
-> - **暂不支持 Apple Silicon（M1 / M2 / M3 / M4）**。
-> - 本工具涉及底层 SMC 风扇转速写入，尽管内置高温强制满转与退出自动恢复原厂控制机制，仍请自行评估使用风险。
+[![Platform](https://img.shields.io/badge/platform-macOS%2012%2B%20(Intel)-blue.svg)](#compatibility--disclaimer)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Release](https://img.shields.io/badge/release-v1.0.0-orange.svg)](https://github.com/0x01111/SmartFan/releases)
+
+A lightweight, open-source, multi-sensor intelligent fan control suite for **Intel Macs**, featuring:
+- **Native AppleSMC CLI (`smc-tool`)**: Pure C + IOKit, zero external dependencies
+- **Smart Fan Daemon (`smartfan_daemon.py`)**: Python 3 stdlib + `launchd` background service
+- **Native Color Menu Bar App (`SmartFan.app`)**: Swift + AppKit with 6 status bar color themes, gradient fan gauges, and color-coded sensor cards
+- **CLI Controller (`smartfan`)**: Live terminal dashboard, curve preview, and passwordless hot mode switching
+
+> **Compatibility & Disclaimer**
+> - Designed for **Intel Macs** using AppleSMC (`fpe2` / `sp78` keys). Tested on `MacBookPro11,4` (macOS 12 Monterey).
+> - **Apple Silicon (M1 / M2 / M3 / M4) is not currently supported.**
+> - This tool writes directly to SMC fan speed registers. Although it includes emergency full-speed thermal protection and automatic SMC handover on exit, use at your own risk.
 
 ---
 
-## 核心特性
+## Comparison
 
-1. **多传感器融合**：同时监控 CPU 核心（均值 + 最高核）、CPU PECI、核显（`TCGC`）、PCH 主板芯片（`TPCD`）、电池（`TB0T`~`TB2T`）与掌托温度（`Ts0P`/`Ts1P`），自动识别主导热源。
-2. **非对称 EMA 平滑 + 滞回防抖 + 速率限制**：升温响应快、降温过渡平滑，杜绝风扇频繁忽快忽慢。
-3. **插电 / 电池自动感知**：拔电使用电池时，在 `balanced` / `silent` 模式下自动偏安静省电。
-4. **4 种温控模式免 `sudo` 热切换（2 秒内生效）**：
+| Feature | **SmartFan (This Project)** | **Macs Fan Control (Free)** | **macOS Default SMC** |
+| :--- | :---: | :---: | :---: |
+| **Price & License** | Free & Open Source (MIT) | Free (Presets require Pro) | Built-in |
+| **Multi-Sensor Fusion** (CPU + PECI + iGPU + PCH + Battery + Palm) | Yes | No (1 sensor per fan) | Partial (opaque) |
+| **Multi-Point Non-Linear Curve** | Yes (5-point piecewise) | No (single linear ramp) | Fixed by Apple |
+| **Asymmetric EMA + Hysteresis + Rate Limiting** | Yes (fast up, smooth down) | Basic tendency | Yes |
+| **AC vs. Battery Auto-Adaptation** | Yes (`+3°C` quieter on battery) | No | Partial |
+| **Multiple Saved Presets & Instant Switching** | Yes (4 modes, hot-reload) | Pro only | No |
+| **Emergency Thermal Override & Exit Failsafe** | Yes (`>=92°C` full blast + auto restore) | Yes | Built-in |
+| **Native Menu Bar App with Dynamic Color Themes** | Yes (6 themes + thermal colors) | Monochrome icon | No |
+| **CLI & Scriptable JSON Config** | Yes (`smartfan` + `config.json`) | No | No |
+| **Apple Silicon (M-series) Support** | Not yet | Yes | Built-in |
 
-| 模式 | 起转温度 | 满速温度 | 适用场景 |
+---
+
+## Thermal Modes
+
+Switch modes anytime from the menu bar, control panel, or CLI (hot-reloads within 2 seconds, no `sudo` needed):
+
+| Mode | Ramp-Up Temp | Full-Speed Temp | Best For |
 | :--- | :---: | :---: | :--- |
-| **均衡（`balanced`）** | 55°C | 88°C | 日常推荐，轻载静音、中高负载平滑散热 |
-| **静音（`silent`）** | 62°C | 93°C | 夜间、开会或纯文档/网页浏览 |
-| **性能强冷（`performance`）** | 48°C | 83°C | 编译、渲染、高负载任务，优先压温防降频 |
-| **原厂自动（`auto`）** | 系统决定 | 系统决定 | 完全交回 macOS SMC 自动控制 |
+| **`balanced`** (Default) | 55°C | 88°C | Daily use — whisper-quiet under light load, smooth active cooling under load |
+| **`silent`** | 62°C | 93°C | Nighttime, meetings, reading, and light browsing |
+| **`performance`** | 48°C | 83°C | Compiling, video rendering, and sustained heavy workloads |
+| **`auto`** | System SMC | System SMC | Hands fan control completely back to macOS default SMC |
 
-5. **多重安全兜底**：单核 ≥ 92°C 或 PECI ≥ 94°C 立即绕过限速满转；守护进程异常退出或关机时强制恢复苹果系统 SMC 接管。
-6. **原生彩色菜单栏 App**：
-   - 状态栏支持 6 种配色（温感自动变色 / 赛博青蓝 / 翡翠绿 / 活力橙 / 霓虹紫 / 极简原色）
-   - 控制面板内置双风扇渐变进度条与 6 块温感彩色传感器卡片
-   - 内置一键安装/卸载后台服务按钮（调用 macOS 原生管理员授权窗口）
+- **Battery awareness**: On battery power, `balanced` and `silent` shift `+3°C` quieter automatically.
+- **Universal failsafe**: In every mode (including `silent`), if any CPU core reaches `92°C` or PECI reaches `94°C`, fans immediately jump to 100% bypassing rate limits.
 
 ---
 
-## 快速开始
+## Quick Start
 
-### 环境要求
-- Intel Mac + macOS 12+
-- Xcode Command Line Tools（提供 `clang` 和 `swiftc`，如未安装可运行 `xcode-select --install`）
+### Requirements
+- Intel Mac running macOS 12+
+- Xcode Command Line Tools (`xcode-select --install` for `clang` and `swiftc`)
 
-### 1. 编译原生工具与菜单栏 App
+### 1. Build Native Binary & Menu Bar App
 ```bash
 git clone https://github.com/0x01111/SmartFan.git
 cd SmartFan
 ./build_app.sh
 ```
 
-### 2. 启动菜单栏 App 并安装后台服务
+### 2. Launch the App & Install the Background Service
 ```bash
-# 可选：复制到应用程序目录
+# Optional: copy to /Applications
 cp -R SmartFan.app /Applications/
 open /Applications/SmartFan.app
 ```
-在弹出的控制面板中点击 **「安装 / 启动后台服务」**（或直接在终端运行 `sudo ./install.sh`），输入一次管理员密码即可完成安装并接管智能温控。
+Click **"安装 / 启动后台服务"** in the control panel (or run `sudo ./install.sh` in Terminal) to authorize once and start the `launchd` daemon.
 
-> 提示：如果之前安装过 Macs Fan Control 等风扇软件，建议关闭其开机自启，避免两个程序同时写 SMC 冲突。
+> Tip: If you previously used Macs Fan Control or similar tools, disable its "Launch at login" setting to avoid two programs competing for SMC fan control.
 
 ---
 
-## 命令行用法（安装后免 `sudo`）
+## CLI Usage (No `sudo` Required After Install)
 
 ```bash
-smartfan status            # 查看温度、主导传感器与风扇转速
-smartfan watch             # 终端实时刷新监控面板
-smartfan mode              # 查看所有模式
-smartfan mode silent       # 切换静音模式（热生效）
-smartfan mode balanced     # 切换均衡模式
-smartfan mode performance  # 切换强冷模式
-smartfan mode auto         # 交回苹果原厂控制
-smartfan test              # 预览各模式在不同温度下的目标转速
-smartfan log               # 查看守护进程日志
+smartfan status            # Show live temperatures, driving sensor, and fan RPMs
+smartfan watch             # Live-refreshing terminal monitor
+smartfan mode              # List available modes
+smartfan mode silent       # Switch to silent mode (hot-reloads in 2s)
+smartfan mode balanced     # Switch to balanced mode
+smartfan mode performance  # Switch to performance mode
+smartfan mode auto         # Restore Apple SMC automatic control
+smartfan test              # Preview target RPMs across temperatures
+smartfan log               # View daemon logs
 ```
 
-## 自定义温控曲线
+## Custom Curves
 
-直接编辑根目录下的 `config.json` 中的 `profiles.*.curve`（格式为 `[温度°C, 风扇百分比%]`），保存后守护进程会在 2 秒内自动热加载，无需重启。
+Edit `profiles.*.curve` (`[temp_celsius, duty_percent]`) in `config.json`. The daemon hot-reloads changes automatically within 2 seconds.
 
-## 运行单元测试
+## Running Unit Tests
 
 ```bash
 /usr/bin/python3 -m unittest discover -s tests -v
 ```
 
-## 卸载
+## Uninstall
 
-在 App 控制面板点击 **「卸载服务」**，或终端运行：
+Click **"卸载服务"** in the app control panel, or run:
 ```bash
 sudo ./uninstall.sh
 ```
-卸载脚本会自动停止后台守护进程，并将风扇控制权安全交回 macOS 系统 SMC。
+This cleanly removes the LaunchDaemon and immediately restores macOS SMC automatic fan control.
+
+## Releases & Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) and [GitHub Releases](https://github.com/0x01111/SmartFan/releases).
 
 ## License
 

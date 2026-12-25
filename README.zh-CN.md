@@ -1,0 +1,118 @@
+# SmartFan
+
+[English](README.md) | [简体中文](README.zh-CN.md)
+
+[![Platform](https://img.shields.io/badge/platform-macOS%2012%2B%20(Intel)-blue.svg)](#兼容性与免责声明)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Release](https://img.shields.io/badge/release-v1.0.0-orange.svg)](https://github.com/0x01111/SmartFan/releases)
+
+轻量、开源、原生多传感器融合的 **Intel Mac 智能风扇温控套件**，包含：
+- **原生 AppleSMC 控制工具（`smc-tool`）**：纯 C + IOKit，零第三方依赖
+- **智能温控后台守护进程（`smartfan_daemon.py`）**：Python 3 标准库 + `launchd` 常驻服务
+- **彩色原生菜单栏 App（`SmartFan.app`）**：Swift + AppKit，内置 6 种状态栏主题配色、双风扇渐变进度条与彩色传感器卡片
+- **命令行工具（`smartfan`）**：终端实时监控、曲线预览、免 `sudo` 热切换模式
+
+> **兼容性与免责声明**
+> - 当前版本面向 **Intel 芯片 Mac（AppleSMC `fpe2` / `sp78` 键值）**，已在 `MacBookPro11,4`（macOS 12 Monterey）实测通过。
+> - **暂不支持 Apple Silicon（M1 / M2 / M3 / M4）**。
+> - 本工具涉及底层 SMC 风扇转速写入，尽管内置高温强制满转与退出自动恢复原厂控制机制，仍请自行评估使用风险。
+
+---
+
+## 方案对比
+
+| 特性 | **SmartFan（本项目）** | **Macs Fan Control（免费版）** | **macOS 原厂 SMC** |
+| :--- | :---: | :---: | :---: |
+| **价格与开源** | 免费开源（MIT） | 免费（多预设需付费 Pro） | 系统内置 |
+| **多传感器融合**（CPU + PECI + 核显 + PCH + 电池 + 掌托） | 支持 | 不支持（每风扇仅绑 1 个传感器） | 内部黑盒 |
+| **多点非线性温控曲线** | 支持（5 点分段插值） | 不支持（单段直线） | 苹果固定策略 |
+| **非对称 EMA 平滑 + 滞回防抖 + 速率限制** | 支持（快升缓降） | 基础趋势滤波 | 支持 |
+| **插电 / 电池自动感知** | 支持（电池自动偏安静 +3°C） | 不支持 | 部分支持 |
+| **多模式预设与一键热切换** | 支持（4 种模式，2 秒热生效） | 仅 Pro 版支持 | 不支持 |
+| **高温强制兜底 + 退出自动交回原厂** | 支持（≥92°C 满转 + 退出恢复） | 支持 | 系统内置 |
+| **彩色动态状态栏 App** | 支持（6 种配色 + 温感变色） | 单色图标 | 无 |
+| **命令行工具 & JSON 配置文件** | 支持（`smartfan` + `config.json`） | 不支持 | 无 |
+| **Apple Silicon（M 芯片）支持** | 暂不支持 | 支持 | 系统内置 |
+
+---
+
+## 温控模式说明
+
+可在菜单栏、控制面板或命令行随时切换（免 `sudo`，2 秒内热生效）：
+
+| 模式 | 起转温度 | 满速温度 | 适用场景 |
+| :--- | :---: | :---: | :--- |
+| **均衡（`balanced`）**（默认） | 55°C | 88°C | 日常推荐，轻载静音、中高负载平滑积极散热 |
+| **静音（`silent`）** | 62°C | 93°C | 夜间、开会或纯文档/网页浏览 |
+| **性能强冷（`performance`）** | 48°C | 83°C | 编译、渲染、高负载任务，优先压温防降频 |
+| **原厂自动（`auto`）** | 系统决定 | 系统决定 | 完全交回 macOS SMC 自动控制 |
+
+- **插电 / 电池自适应**：使用电池时，`balanced` 与 `silent` 模式会自动往安静方向偏移 `+3°C`。
+- **全模式安全兜底**：任意模式下，只要 CPU 单核 ≥ `92°C` 或 PECI ≥ `94°C`，都会立刻绕过限速全速散热。
+
+---
+
+## 快速开始
+
+### 环境要求
+- Intel Mac + macOS 12+
+- Xcode Command Line Tools（提供 `clang` 和 `swiftc`，如未安装可运行 `xcode-select --install`）
+
+### 1. 编译原生工具与菜单栏 App
+```bash
+git clone https://github.com/0x01111/SmartFan.git
+cd SmartFan
+./build_app.sh
+```
+
+### 2. 启动菜单栏 App 并安装后台服务
+```bash
+# 可选：复制到应用程序目录
+cp -R SmartFan.app /Applications/
+open /Applications/SmartFan.app
+```
+在弹出的控制面板中点击 **「安装 / 启动后台服务」**（或直接在终端运行 `sudo ./install.sh`），输入一次管理员密码即可完成安装并接管智能温控。
+
+> 提示：如果之前安装过 Macs Fan Control 等风扇软件，建议关闭其开机自启，避免两个程序同时写 SMC 冲突。
+
+---
+
+## 命令行用法（安装后免 `sudo`）
+
+```bash
+smartfan status            # 查看温度、主导传感器与风扇转速
+smartfan watch             # 终端实时刷新监控面板
+smartfan mode              # 查看所有模式
+smartfan mode silent       # 切换静音模式（热生效）
+smartfan mode balanced     # 切换均衡模式
+smartfan mode performance  # 切换强冷模式
+smartfan mode auto         # 交回苹果原厂控制
+smartfan test              # 预览各模式在不同温度下的目标转速
+smartfan log               # 查看守护进程日志
+```
+
+## 自定义温控曲线
+
+直接编辑根目录下的 `config.json` 中的 `profiles.*.curve`（格式为 `[温度°C, 风扇百分比%]`），保存后守护进程会在 2 秒内自动热加载，无需重启。
+
+## 运行单元测试
+
+```bash
+/usr/bin/python3 -m unittest discover -s tests -v
+```
+
+## 卸载
+
+在 App 控制面板点击 **「卸载服务」**，或终端运行：
+```bash
+sudo ./uninstall.sh
+```
+卸载脚本会自动停止后台守护进程，并将风扇控制权安全交回 macOS 系统 SMC。
+
+## 版本发布与更新日志
+
+详见 [CHANGELOG.md](CHANGELOG.md) 与 [GitHub Releases](https://github.com/0x01111/SmartFan/releases)。
+
+## License
+
+[MIT](LICENSE)
