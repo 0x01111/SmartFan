@@ -9,8 +9,8 @@
 
 A lightweight, open-source, multi-sensor intelligent fan control suite for **Intel Macs**, featuring:
 - **Native AppleSMC CLI (`smc-tool`)**: Pure C + IOKit, zero external dependencies
-- **Smart Fan Daemon (`smartfan_daemon.py`)**: Python 3 stdlib + `launchd` background service
-- **Native Color Menu Bar App (`SmartFan.app`)**: Swift + AppKit with automatic English / Simplified Chinese localization, two-line compact menu bar, live thermal curve chart, manual RPM slider, 6 color themes, Launch at Login toggle, and 8 color-coded sensor cards (including SSD & Heatsink)
+- **Zero-Fork Smart Fan Daemon (`smartfan_daemon.py`)**: Persistent in-process `ctypes` IOKit `AppleSMC` client (~0.1% CPU, ~5 MB RAM, automatic fallback to `smc-tool`) + `launchd` background service
+- **Native Color Menu Bar App (`SmartFan.app`)**: Swift + AppKit with zero-fork telemetry, automatic English / Simplified Chinese localization, `°C / °F` toggle, two-line compact menu bar, live thermal curve chart with inline Start/Full tuning, manual RPM slider, 6 color themes, single/dual-fan adaptation, Launch at Login, Check for Updates, and 8 color-coded sensor cards (including SSD & Heatsink)
 - **CLI Controller (`smartfan`)**: Live terminal dashboard, curve preview, and passwordless hot mode switching
 
 > **Compatibility & Disclaimer**
@@ -116,14 +116,14 @@ smartfan log               # View daemon logs
 
 ```mermaid
 flowchart LR
-    App["SmartFan.app (Swift / AppKit)"] -->|writes mode & RPM| Cfg["config.json"]
-    CLI["smartfan CLI"] -->|writes mode & RPM| Cfg
+    App["SmartFan.app (Swift / AppKit)"] -->|in-place mode & curve write| Cfg["config.json"]
+    CLI["smartfan CLI"] -->|in-place mode write| Cfg
     Cfg -->|hot-reload every 2s| Daemon["smartfan_daemon.py (launchd root)"]
-    Daemon -->|writes live telemetry| State["/tmp/smartfan_state.json"]
-    State --> App
+    Daemon -->|writes live telemetry & sensors| State["/tmp/smartfan_state.json"]
+    State -->|zero-fork read| App
     State --> CLI
-    Daemon -->|read sensors & set RPM| SMC["smc-tool (C / IOKit)"]
-    SMC <--> HW["AppleSMC Hardware"]
+    Daemon <-->|persistent ctypes IOKit, 0 forks| HW["AppleSMC Hardware"]
+    Daemon -.->|fallback| SMC["smc-tool (C / IOKit)"]
 ```
 
 ## Custom Curves & Tuning

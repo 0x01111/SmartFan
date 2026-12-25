@@ -2,14 +2,14 @@
 
 [English](USER_GUIDE.md) | [简体中文](USER_GUIDE.zh-CN.md)
 
-This guide covers installation, menu bar & control panel usage, algorithm details, `config.json` tuning, CLI commands, and troubleshooting for **SmartFan v2.0.0**.
+This guide covers installation, menu bar & control panel usage, algorithm details, `config.json` tuning, CLI commands, and troubleshooting for **SmartFan v2.1.2**.
 
 ---
 
 ## 1. Installation & Upgrade
 
 ### Option A: Prebuilt DMG Installer (Recommended)
-1. Download **`SmartFan-v2.0.0-macOS-Intel.dmg`** from [GitHub Releases](https://github.com/0x01111/SmartFan/releases).
+1. Download **`SmartFan-v2.1.2-macOS-Intel.dmg`** from [GitHub Releases](https://github.com/0x01111/SmartFan/releases).
 2. Double-click the `.dmg` file and drag **`SmartFan.app`** into the **Applications** folder.
 3. Open **`SmartFan.app`** from Applications.
    - **First-launch Gatekeeper notice**: Because SmartFan is open-source and ad-hoc signed (not notarized with a paid Apple Developer ID), macOS may warn *"SmartFan cannot be opened because the developer cannot be verified"*.
@@ -53,16 +53,19 @@ Click the wind icon in the top-right macOS menu bar to access:
   - `Temp + RPM (Single Line)`: Single-line readout (`46° 2160`).
   - `RPM Only`: Fan speed only (`2160`).
 - **Menu Bar Sensor (7 Sensors)**: Choose which temperature appears in the menu bar (`CPU Core Average`, `CPU Hottest Core`, `CPU PECI`, `Intel iGPU`, `Internal SSD`, `Battery`, or `Palm Rest`).
+- **Temperature Unit (`°C / °F`)**: Switch globally between Celsius and Fahrenheit across the menu bar, dropdown, curve chart, and all 8 sensor tiles.
 - **Language / 语言**: Automatically follows your macOS system language (`Follow System`), or manually override to `English` / `简体中文`.
 - **Launch at Login**: One-click toggle that writes/removes `~/Library/LaunchAgents/com.local.smartfan.app.plist` (no `sudo` required).
+- **Check for Updates...**: Queries GitHub Releases to check if a newer version is available and opens the download page in one click.
 
 > **Tip**: Hold `⌘ Command` and drag the SmartFan menu bar icon left or right to place it anywhere you prefer. macOS remembers its position automatically.
 
 ### Control Panel Window
 Open via **Open Control Panel...** (`⌘O`) or by double-clicking `SmartFan.app`:
-- **Live Thermal Curve Chart**: Plots the active mode's temperature-to-duty curve (`35°C–100°C` vs `0%–100%`) with a glowing real-time operating-point dot showing your Mac's live state.
-- **Manual RPM Slider**: Drag to any RPM within your Mac's hardware limits and release to switch to `Manual` mode smoothly. Emergency thermal protection (`≥92°C`) remains active even in Manual mode.
+- **Live Thermal Curve Chart & Inline Curve Tuner**: Plots the active mode's temperature-to-duty curve (`35°C–100°C` vs `0%–100%`) with a glowing real-time operating-point dot. Use the **Start** / **Full** steppers and **Reset Curve** button directly below the chart to tune curves live without editing JSON.
+- **Manual RPM Slider & Single/Dual-Fan Adaptation**: Drag to any RPM within your Mac's hardware limits and release to switch to `Manual` mode smoothly. On single-fan Intel Macs (13" MacBook Pro, MacBook Air, Mac mini), the second fan slot is hidden automatically. Emergency thermal protection (`≥92°C`) remains active even in Manual mode.
 - **8 Color-Coded Sensor Tiles**: Real-time monitoring of CPU (Avg/Max), CPU PECI, Intel iGPU, SSD Flash, PCH Chipset, Heatsink, Battery, and Palm Rest.
+- **Zero-Fork Efficiency**: Both the background daemon (persistent in-process `ctypes` IOKit client, ~0.1% CPU / ~5 MB RAM) and `SmartFan.app` (reads `/tmp/smartfan_state.json` directly when daemon is active) avoid per-tick subprocess spawns.
 
 ---
 

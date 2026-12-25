@@ -9,8 +9,8 @@
 
 轻量、开源、原生多传感器融合的 **Intel Mac 智能风扇温控套件**，包含：
 - **原生 AppleSMC 控制工具（`smc-tool`）**：纯 C + IOKit，零第三方依赖
-- **智能温控后台守护进程（`smartfan_daemon.py`）**：Python 3 标准库 + `launchd` 常驻服务
-- **彩色原生菜单栏 App（`SmartFan.app`）**：Swift + AppKit，自动跟随系统切换中/英文界面，支持双行紧凑状态栏、实时温控曲线图、手动定速滑块、开机自启开关、6 种状态栏主题配色与 8 块彩色传感器卡片（含内置 SSD 与散热片）
+- **零 fork 智能温控后台守护进程（`smartfan_daemon.py`）**：常驻原生 `ctypes` IOKit `AppleSMC` 连接（约 0.1% CPU、~5 MB 内存，异常自动回退 `smc-tool`）+ `launchd` 常驻服务
+- **彩色原生菜单栏 App（`SmartFan.app`）**：Swift + AppKit，零子进程遥测、自动跟随系统切换中/英文、支持 `°C / °F` 切换、双行紧凑状态栏、实时温控曲线图与面板内起转/满速微调、手动定速滑块、单/双风扇自适应、开机自启、检查更新、6 种主题配色与 8 块彩色传感器卡片（含内置 SSD 与散热片）
 - **命令行工具（`smartfan`）**：终端实时监控、曲线预览、免 `sudo` 热切换模式
 
 > **兼容性与免责声明**
@@ -116,14 +116,14 @@ smartfan log               # 查看守护进程日志
 
 ```mermaid
 flowchart LR
-    App["SmartFan.app (Swift / AppKit)"] -->|写入模式与定速| Cfg["config.json"]
-    CLI["smartfan 命令行"] -->|写入模式与定速| Cfg
+    App["SmartFan.app (Swift / AppKit)"] -->|原地写入模式与曲线| Cfg["config.json"]
+    CLI["smartfan 命令行"] -->|原地写入模式| Cfg
     Cfg -->|每 2 秒热加载| Daemon["smartfan_daemon.py (launchd root)"]
-    Daemon -->|输出实时遥测| State["/tmp/smartfan_state.json"]
-    State --> App
+    Daemon -->|输出全量遥测与传感器| State["/tmp/smartfan_state.json"]
+    State -->|零 fork 读取| App
     State --> CLI
-    Daemon -->|读写传感器与转速| SMC["smc-tool (C / IOKit)"]
-    SMC <--> HW["AppleSMC 硬件"]
+    Daemon <-->|常驻 ctypes IOKit，0 次 fork| HW["AppleSMC 硬件"]
+    Daemon -.->|异常回退| SMC["smc-tool (C / IOKit)"]
 ```
 
 ## 自定义曲线与进阶调优
