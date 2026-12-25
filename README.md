@@ -22,12 +22,10 @@ A lightweight, open-source, multi-sensor intelligent fan control suite for **Int
 ## Screenshots
 
 ### Menu Bar Color Themes
-![SmartFan Menu Bar Color Themes](docs/screenshots/menubar-themes.png)
+![SmartFan Menu Bar Color Themes](./docs/screenshots/menubar-themes.png)
 
-### Control Panel (Auto-Adapts to System Language: English / 简体中文)
-<p align="center">
-  <img src="docs/screenshots/control-panel-en.png" alt="SmartFan Control Panel (English)" width="490" />
-</p>
+### Control Panel (Auto-Adapts to System Language: English / Chinese)
+![SmartFan Control Panel (English)](./docs/screenshots/control-panel-en.png)
 
 ---
 

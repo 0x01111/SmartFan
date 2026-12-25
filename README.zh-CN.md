@@ -22,12 +22,10 @@
 ## 界面预览
 
 ### 顶部彩色状态栏（6 种配色 / 温感自动变色）
-![SmartFan 彩色状态栏](docs/screenshots/menubar-themes.png)
+![SmartFan 彩色状态栏](./docs/screenshots/menubar-themes.png)
 
 ### 智能温控面板（自动适配中/英文系统语言）
-<p align="center">
-  <img src="docs/screenshots/control-panel-zh.png" alt="SmartFan 智能温控面板" width="490" />
-</p>
+![SmartFan 智能温控面板](./docs/screenshots/control-panel-zh.png)
 
 ---
 
