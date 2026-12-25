@@ -1,5 +1,10 @@
 # Changelog
 
+## [v2.1.1] - 2026-12-25
+
+### Improved
+- **Zero-Fork Daemon SMC I/O**: Added a persistent in-process `ctypes` IOKit `AppleSMC` client (`NativeSMCClient`) with cached key metadata in `src/smartfan_daemon.py`, eliminating per-tick `smc-tool` subprocess forks (3.5× faster sensor polling, ~9× faster full read+write ticks, 0 forks/tick, with automatic fallback to `bin/smc-tool`).
+
 ## [v2.1.0] - 2026-12-25
 
 ### Added

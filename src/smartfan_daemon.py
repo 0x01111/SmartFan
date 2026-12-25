@@ -11,9 +11,11 @@ Features:
 - Emergency thermal override + guaranteed SMC auto-restore on exit
 """
 
+import ctypes
 import json
 import os
 import signal
+import struct
 import subprocess
 import sys
 import time
@@ -24,6 +26,256 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SMC_TOOL = BASE_DIR / "bin" / "smc-tool"
 CONFIG_PATH = BASE_DIR / "config.json"
 STATE_PATH = Path("/tmp/smartfan_state.json")
+
+SENSOR_KEYS = (
+    "TC1C", "TC2C", "TC3C", "TC4C",
+    "TC0E", "TC0F", "TC0P",
+    "TCGC", "TCSA", "TPCD",
+    "Th1H", "Th2H",
+    "TH0a", "TH0b", "TH0c", "TH0P",
+    "Ts0P", "Ts1P",
+    "TB0T", "TB1T", "TB2T",
+    "TW0P",
+)
+
+
+class _SMCKeyDataVers(ctypes.Structure):
+    _fields_ = [
+        ("major", ctypes.c_uint8),
+        ("minor", ctypes.c_uint8),
+        ("build", ctypes.c_uint8),
+        ("reserved", ctypes.c_uint8),
+        ("release", ctypes.c_uint16),
+    ]
+
+
+class _SMCKeyDataPLimit(ctypes.Structure):
+    _fields_ = [
+        ("version", ctypes.c_uint16),
+        ("length", ctypes.c_uint16),
+        ("cpuPLimit", ctypes.c_uint32),
+        ("gpuPLimit", ctypes.c_uint32),
+        ("memPLimit", ctypes.c_uint32),
+    ]
+
+
+class _SMCKeyDataKeyInfo(ctypes.Structure):
+    _fields_ = [
+        ("dataSize", ctypes.c_uint32),
+        ("dataType", ctypes.c_uint32),
+        ("dataAttributes", ctypes.c_uint8),
+    ]
+
+
+class _SMCKeyData(ctypes.Structure):
+    _fields_ = [
+        ("key", ctypes.c_uint32),
+        ("vers", _SMCKeyDataVers),
+        ("pLimitData", _SMCKeyDataPLimit),
+        ("keyInfo", _SMCKeyDataKeyInfo),
+        ("result", ctypes.c_uint8),
+        ("status", ctypes.c_uint8),
+        ("data8", ctypes.c_uint8),
+        ("data32", ctypes.c_uint32),
+        ("bytes", ctypes.c_uint8 * 32),
+    ]
+
+
+class NativeSMCClient:
+    """Persistent in-process AppleSMC client via IOKit (zero subprocess forks)."""
+
+    KERNEL_INDEX_SMC = 2
+    CMD_READ_BYTES = 5
+    CMD_WRITE_BYTES = 6
+    CMD_READ_KEYINFO = 9
+
+    def __init__(self) -> None:
+        self._iokit = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/IOKit.framework/IOKit")
+        self._libc = ctypes.cdll.LoadLibrary("/usr/lib/libSystem.B.dylib")
+
+        self._iokit.IOServiceMatching.restype = ctypes.c_void_p
+        self._iokit.IOServiceMatching.argtypes = [ctypes.c_char_p]
+        self._iokit.IOServiceGetMatchingService.restype = ctypes.c_uint32
+        self._iokit.IOServiceGetMatchingService.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+        self._iokit.IOServiceOpen.restype = ctypes.c_int32
+        self._iokit.IOServiceOpen.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]
+        self._iokit.IOServiceClose.restype = ctypes.c_int32
+        self._iokit.IOServiceClose.argtypes = [ctypes.c_uint32]
+        self._iokit.IOObjectRelease.restype = ctypes.c_int32
+        self._iokit.IOObjectRelease.argtypes = [ctypes.c_uint32]
+        self._iokit.IOConnectCallStructMethod.restype = ctypes.c_int32
+        self._iokit.IOConnectCallStructMethod.argtypes = [
+            ctypes.c_uint32, ctypes.c_uint32,
+            ctypes.c_void_p, ctypes.c_size_t,
+            ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t),
+        ]
+        self._libc.mach_task_self.restype = ctypes.c_uint32
+
+        self._conn = ctypes.c_uint32(0)
+        self._key_info_cache: Dict[str, Optional[Tuple[int, str]]] = {}
+        self._fan_meta: Optional[List[Tuple[int, str, float, float]]] = None
+        self._open()
+
+    def _open(self) -> None:
+        matching = self._iokit.IOServiceMatching(b"AppleSMC")
+        if not matching:
+            raise RuntimeError("IOServiceMatching(AppleSMC) failed")
+        service = self._iokit.IOServiceGetMatchingService(0, matching)
+        if not service:
+            raise RuntimeError("AppleSMC service not found")
+        kr = self._iokit.IOServiceOpen(service, self._libc.mach_task_self(), 0, ctypes.byref(self._conn))
+        self._iokit.IOObjectRelease(service)
+        if kr != 0 or not self._conn.value:
+            raise RuntimeError(f"IOServiceOpen(AppleSMC) failed: {kr}")
+
+    def close(self) -> None:
+        if self._conn.value:
+            self._iokit.IOServiceClose(self._conn)
+            self._conn = ctypes.c_uint32(0)
+
+    def _call(self, inp: _SMCKeyData, out: _SMCKeyData) -> bool:
+        out_size = ctypes.c_size_t(ctypes.sizeof(_SMCKeyData))
+        kr = self._iokit.IOConnectCallStructMethod(
+            self._conn,
+            self.KERNEL_INDEX_SMC,
+            ctypes.byref(inp),
+            ctypes.sizeof(_SMCKeyData),
+            ctypes.byref(out),
+            ctypes.byref(out_size),
+        )
+        return kr == 0 and out.result == 0
+
+    def _get_key_info(self, key: str) -> Optional[Tuple[int, str]]:
+        if key in self._key_info_cache:
+            return self._key_info_cache[key]
+        inp = _SMCKeyData()
+        out = _SMCKeyData()
+        inp.key = struct.unpack(">I", key.ljust(4)[:4].encode("ascii"))[0]
+        inp.data8 = self.CMD_READ_KEYINFO
+        if not self._call(inp, out):
+            self._key_info_cache[key] = None
+            return None
+        dsize = int(out.keyInfo.dataSize)
+        if dsize <= 0 or dsize > 32:
+            self._key_info_cache[key] = None
+            return None
+        dtype = struct.pack(">I", out.keyInfo.dataType).decode("ascii", errors="ignore")
+        info = (dsize, dtype)
+        self._key_info_cache[key] = info
+        return info
+
+    def read_raw(self, key: str) -> Optional[Tuple[str, bytes]]:
+        info = self._get_key_info(key)
+        if info is None:
+            return None
+        dsize, dtype = info
+        inp = _SMCKeyData()
+        out = _SMCKeyData()
+        inp.key = struct.unpack(">I", key.ljust(4)[:4].encode("ascii"))[0]
+        inp.keyInfo.dataSize = dsize
+        inp.data8 = self.CMD_READ_BYTES
+        if not self._call(inp, out):
+            return None
+        return dtype, bytes(out.bytes[:dsize])
+
+    def write_raw(self, key: str, payload: bytes) -> bool:
+        info = self._get_key_info(key)
+        if info is None or info[0] != len(payload):
+            return False
+        inp = _SMCKeyData()
+        out = _SMCKeyData()
+        inp.key = struct.unpack(">I", key.ljust(4)[:4].encode("ascii"))[0]
+        inp.keyInfo.dataSize = len(payload)
+        inp.data8 = self.CMD_WRITE_BYTES
+        for i, b in enumerate(payload):
+            inp.bytes[i] = b
+        return self._call(inp, out)
+
+    @staticmethod
+    def _decode_fpe2(raw: bytes) -> float:
+        return ((raw[0] << 8) | raw[1]) / 4.0
+
+    @staticmethod
+    def _decode_sp78(raw: bytes) -> float:
+        return struct.unpack(">h", raw[:2])[0] / 256.0
+
+    @staticmethod
+    def _decode_ui16(raw: bytes) -> int:
+        return raw[0] if len(raw) == 1 else ((raw[0] << 8) | raw[1])
+
+    def _load_fan_meta(self) -> List[Tuple[int, str, float, float]]:
+        if self._fan_meta is not None:
+            return self._fan_meta
+        meta: List[Tuple[int, str, float, float]] = []
+        r = self.read_raw("FNum")
+        fan_count = r[1][0] if r else 0
+        for i in range(fan_count):
+            r_mn = self.read_raw(f"F{i}Mn")
+            r_mx = self.read_raw(f"F{i}Mx")
+            r_id = self.read_raw(f"F{i}ID")
+            mn = self._decode_fpe2(r_mn[1]) if r_mn else 2000.0
+            mx = self._decode_fpe2(r_mx[1]) if r_mx else 6000.0
+            name = f"Fan {i}"
+            if r_id and len(r_id[1]) >= 16:
+                raw_name = r_id[1][4:].split(b"\x00", 1)[0].decode("ascii", errors="ignore").strip()
+                if raw_name:
+                    name = raw_name
+            meta.append((i, name, mn, mx))
+        self._fan_meta = meta
+        return meta
+
+    def status(self) -> dict:
+        r_fs = self.read_raw("FS! ")
+        force_bits = self._decode_ui16(r_fs[1]) if r_fs else 0
+
+        fans: List[dict] = []
+        for i, name, mn, mx in self._load_fan_meta():
+            r_ac = self.read_raw(f"F{i}Ac")
+            r_tg = self.read_raw(f"F{i}Tg")
+            ac = self._decode_fpe2(r_ac[1]) if r_ac else mn
+            tg = self._decode_fpe2(r_tg[1]) if r_tg else mn
+            fans.append({
+                "id": i,
+                "name": name,
+                "actual": round(ac, 1),
+                "min": round(mn, 1),
+                "max": round(mx, 1),
+                "target": round(tg, 1),
+                "forced": bool(force_bits & (1 << i)),
+            })
+
+        sensors: Dict[str, float] = {}
+        for k in SENSOR_KEYS:
+            r = self.read_raw(k)
+            if r and r[0] == "sp78" and len(r[1]) >= 2:
+                t = self._decode_sp78(r[1])
+                if -10.0 <= t <= 130.0:
+                    sensors[k] = round(t, 2)
+
+        return {"force_bits": force_bits, "fans": fans, "sensors": sensors}
+
+    def set_fan(self, fan_id: int, rpm: float) -> None:
+        meta = self._load_fan_meta()
+        mn, mx = 2000.0, 6000.0
+        for i, _name, f_mn, f_mx in meta:
+            if i == fan_id:
+                mn, mx = f_mn, f_mx
+                break
+        clamped = max(mn, min(mx, rpm))
+
+        r_fs = self.read_raw("FS! ")
+        cur_fs = self._decode_ui16(r_fs[1]) if r_fs else 0
+        new_fs = cur_fs | (1 << fan_id)
+        if new_fs != cur_fs:
+            if not self.write_raw("FS! ", struct.pack(">H", new_fs)):
+                raise RuntimeError("Failed to write FS!  (need root?)")
+
+        raw_rpm = int(round(clamped * 4.0))
+        if not self.write_raw(f"F{fan_id}Tg", struct.pack(">H", raw_rpm)):
+            raise RuntimeError(f"Failed to write F{fan_id}Tg (need root?)")
+
+    def set_auto(self) -> None:
+        self.write_raw("FS! ", b"\x00\x00")
 
 
 def log(msg: str) -> None:
@@ -138,16 +390,31 @@ class SmartFanController:
         self.last_power_check: float = 0.0
         self.last_tick_wall: Optional[float] = None
         self.in_auto_mode: bool = False
+        self._smc: Optional[NativeSMCClient] = None
+        try:
+            self._smc = NativeSMCClient()
+        except Exception as exc:
+            log(f"Native IOKit SMC unavailable ({exc}), falling back to smc-tool CLI")
+
+    def close(self) -> None:
+        if self._smc is not None:
+            self._smc.close()
+            self._smc = None
 
     def update_config(self, config: dict) -> None:
         self.config = config
 
     def smc_status(self) -> dict:
+        if self._smc is not None:
+            return self._smc.status()
         out = subprocess.check_output([str(SMC_TOOL), "status"], timeout=3, text=True)
         return json.loads(out)
 
     def smc_set(self, fan_id: int, rpm: float) -> None:
         if self.dry_run:
+            return
+        if self._smc is not None:
+            self._smc.set_fan(fan_id, rpm)
             return
         subprocess.run(
             [str(SMC_TOOL), "set", str(fan_id), f"{rpm:.0f}"],
@@ -158,6 +425,9 @@ class SmartFanController:
 
     def smc_auto(self) -> None:
         if self.dry_run:
+            return
+        if self._smc is not None:
+            self._smc.set_auto()
             return
         subprocess.run(
             [str(SMC_TOOL), "auto"],
@@ -398,6 +668,7 @@ def main() -> int:
                 STATE_PATH.unlink()
             except FileNotFoundError:
                 pass
+        controller.close()
     return 0
 
 
