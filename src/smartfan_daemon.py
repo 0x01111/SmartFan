@@ -333,6 +333,7 @@ class SmartFanController:
             "driver": decision["driver"],
             "duty_pct": decision["duty_pct"],
             "summary": decision["summary"],
+            "sensors": sensors,
             "fans": fans,
             "targets": {str(k): v for k, v in decision["targets"].items()},
         }

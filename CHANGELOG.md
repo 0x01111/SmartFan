@@ -1,5 +1,16 @@
 # Changelog
 
+## [v2.1.0] - 2026-12-25
+
+### Added
+- **Interactive Curve Tuning in Control Panel**: Adjust Start Temp and Full-Speed Temp directly below the live curve chart with one-click Reset to default (hot-reloads within 2s, no manual JSON editing).
+- **Temperature Unit Toggle (`°C / °F`)**: Switch between Celsius and Fahrenheit across the menu bar, dropdown, curve chart, and all 8 sensor tiles.
+- **Single-Fan & Dual-Fan Intel Mac Adaptation**: Automatically hides the secondary fan row on single-fan Intel Macs (13" MacBook Pro, MacBook Air, Mac mini).
+- **GitHub Actions CI Workflow (`.github/workflows/ci.yml`)** and **Check for Updates** menu bar item (checks GitHub Releases API).
+
+### Improved
+- **Zero-Fork UI Telemetry**: `SmartFan.app` now reads live `fans` and `sensors` directly from `/tmp/smartfan_state.json` whenever the daemon is active, eliminating redundant `smc-tool` subprocess spawns every 2 seconds.
+
 ## [v2.0.0] - 2026-12-25
 
 ### Added

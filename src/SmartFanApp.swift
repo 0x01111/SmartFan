@@ -26,6 +26,30 @@ final class L10n {
     }
 }
 
+enum TempUnit: String, CaseIterable {
+    case celsius = "c"
+    case fahrenheit = "f"
+
+    static var current: TempUnit = .celsius
+
+    var symbol: String { self == .celsius ? "°C" : "°F" }
+
+    func convert(_ c: Double) -> Double {
+        self == .celsius ? c : (c * 9.0 / 5.0 + 32.0)
+    }
+
+    static func fmt(_ c: Double, decimals: Int = 1) -> String {
+        let v = current.convert(c)
+        return decimals == 0
+            ? String(format: "%.0f%@", v, current.symbol)
+            : String(format: "%.\(decimals)f%@", v, current.symbol)
+    }
+
+    static func fmtShort(_ c: Double) -> String {
+        String(format: "%.0f°", current.convert(c))
+    }
+}
+
 // MARK: - Launch at Login (User LaunchAgent, no sudo needed)
 
 enum LaunchAtLoginManager {
@@ -116,6 +140,8 @@ struct DaemonState: Codable {
     let driver: String
     let duty_pct: Double?
     let summary: DaemonSummary?
+    let sensors: [String: Double]?
+    let fans: [FanInfo]?
 }
 
 struct Snapshot {
@@ -427,8 +453,8 @@ final class ThermalCurveView: NSView {
             line.lineWidth = 1
             line.stroke()
 
-            let lbl = String(format: "%.0f°", t)
-            lbl.draw(at: NSPoint(x: x - 10, y: 4), withAttributes: axisAttrs)
+            let lbl = TempUnit.fmtShort(t)
+            lbl.draw(at: NSPoint(x: x - 11, y: 4), withAttributes: axisAttrs)
         }
 
         // Build polyline points
@@ -660,9 +686,17 @@ final class SmartFanBackend {
     }
 
     func fetchSnapshot() -> Snapshot {
-        let hw = readHWStatus()
         let daemon = readDaemonState()
         let (cfgMode, manualRpm, curves) = readConfigMeta()
+        // Zero-fork optimization: reuse live fans & sensors from daemon state when fresh
+        if let d = daemon,
+           Date().timeIntervalSince1970 - d.timestamp < 15.0,
+           let dFans = d.fans, !dFans.isEmpty,
+           let dSensors = d.sensors, !dSensors.isEmpty {
+            let hw = SMCStatus(force_bits: d.mode == "auto" ? 0 : 3, fans: dFans, sensors: dSensors)
+            return Snapshot(hw: hw, daemon: d, configMode: cfgMode, manualRpm: manualRpm, curves: curves)
+        }
+        let hw = readHWStatus()
         return Snapshot(hw: hw, daemon: daemon, configMode: cfgMode, manualRpm: manualRpm, curves: curves)
     }
 
@@ -705,6 +739,55 @@ final class SmartFanBackend {
             }
         }
         return (mode, manualRpm, curves)
+    }
+
+    static let defaultCurves: [String: [[Double]]] = [
+        "balanced": [[55, 0], [65, 20], [75, 50], [83, 80], [88, 100]],
+        "silent": [[62, 0], [72, 18], [80, 45], [88, 80], [93, 100]],
+        "performance": [[48, 10], [58, 35], [68, 65], [78, 90], [83, 100]]
+    ]
+
+    func updateProfileCurve(mode: String, startTemp: Double, maxTemp: Double) -> Bool {
+        let url = URL(fileURLWithPath: configPath)
+        guard let data = try? Data(contentsOf: url),
+              var obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              var profiles = obj["profiles"] as? [String: Any],
+              var prof = profiles[mode] as? [String: Any] else {
+            return false
+        }
+        let baseCurve = Self.defaultCurves[mode] ?? [[55, 0], [65, 20], [75, 50], [83, 80], [88, 100]]
+        let oldMin = baseCurve.first?[0] ?? 55.0
+        let oldMax = baseCurve.last?[0] ?? 88.0
+        let oldSpan = max(1.0, oldMax - oldMin)
+        let newSpan = max(10.0, maxTemp - startTemp)
+
+        let newCurve: [[Double]] = baseCurve.map { pt in
+            let ratio = (pt[0] - oldMin) / oldSpan
+            let t = (startTemp + ratio * newSpan).rounded()
+            return [t, pt[1]]
+        }
+        prof["curve"] = newCurve
+        profiles[mode] = prof
+        obj["profiles"] = profiles
+
+        guard let out = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]) else {
+            return false
+        }
+        let tmp = URL(fileURLWithPath: configPath + ".tmp")
+        do {
+            try out.write(to: tmp, options: .atomic)
+            _ = try FileManager.default.replaceItemAt(url, withItemAt: tmp)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func resetProfileCurve(mode: String) -> Bool {
+        guard let def = Self.defaultCurves[mode],
+              let first = def.first?[0],
+              let last = def.last?[0] else { return false }
+        return updateProfileCurve(mode: mode, startTemp: first, maxTemp: last)
     }
 
     func setMode(_ mode: String, manualRpm: Int? = nil) -> Bool {
@@ -765,6 +848,8 @@ final class SmartFanBackend {
 final class ControlWindowController: NSWindowController {
     private let backend: SmartFanBackend
     private let onModeChanged: (String, Int?) -> Void
+    private let onCurveChanged: (String, Double, Double) -> Void
+    private let onCurveReset: (String) -> Void
     private let onThemeChanged: (ColorTheme) -> Void
     private let onLoginToggle: (Bool) -> Void
     private let onInstallAction: () -> Void
@@ -782,6 +867,12 @@ final class ControlWindowController: NSWindowController {
     private let modeSegment = NSSegmentedControl(labels: ["", "", "", "", "", ""], trackingMode: .selectOne, target: nil, action: nil)
     private let modeDescLabel = NSTextField(labelWithString: "")
     private let curveView = ThermalCurveView()
+    private let startTempLabel = NSTextField(labelWithString: "")
+    private let startTempStepper = NSStepper()
+    private let maxTempLabel = NSTextField(labelWithString: "")
+    private let maxTempStepper = NSStepper()
+    private let resetCurveBtn = NSButton(title: "", target: nil, action: nil)
+    private var curveTuneRow = NSStackView()
     private let themeLabel = NSTextField(labelWithString: "")
     private let themePopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let loginCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
@@ -808,12 +899,15 @@ final class ControlWindowController: NSWindowController {
 
     private let modeKeys = ["balanced", "silent", "performance", "manual", "full_blast", "auto"]
     private var currentTheme: ColorTheme
+    private var currentMode: String = "balanced"
     private var isDraggingSlider = false
 
     init(
         backend: SmartFanBackend,
         currentTheme: ColorTheme,
         onModeChanged: @escaping (String, Int?) -> Void,
+        onCurveChanged: @escaping (String, Double, Double) -> Void,
+        onCurveReset: @escaping (String) -> Void,
         onThemeChanged: @escaping (ColorTheme) -> Void,
         onLoginToggle: @escaping (Bool) -> Void,
         onInstallAction: @escaping () -> Void,
@@ -822,13 +916,15 @@ final class ControlWindowController: NSWindowController {
         self.backend = backend
         self.currentTheme = currentTheme
         self.onModeChanged = onModeChanged
+        self.onCurveChanged = onCurveChanged
+        self.onCurveReset = onCurveReset
         self.onThemeChanged = onThemeChanged
         self.onLoginToggle = onLoginToggle
         self.onInstallAction = onInstallAction
         self.onUninstallAction = onUninstallAction
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 690),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 722),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -913,6 +1009,34 @@ final class ControlWindowController: NSWindowController {
 
         curveView.translatesAutoresizingMaskIntoConstraints = false
 
+        startTempLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
+        startTempLabel.textColor = .secondaryLabelColor
+        startTempStepper.minValue = 40
+        startTempStepper.maxValue = 75
+        startTempStepper.increment = 1
+        startTempStepper.valueWraps = false
+        startTempStepper.target = self
+        startTempStepper.action = #selector(curveStepperChanged)
+
+        maxTempLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
+        maxTempLabel.textColor = .secondaryLabelColor
+        maxTempStepper.minValue = 65
+        maxTempStepper.maxValue = 98
+        maxTempStepper.increment = 1
+        maxTempStepper.valueWraps = false
+        maxTempStepper.target = self
+        maxTempStepper.action = #selector(curveStepperChanged)
+
+        resetCurveBtn.bezelStyle = .rounded
+        resetCurveBtn.controlSize = .small
+        resetCurveBtn.target = self
+        resetCurveBtn.action = #selector(clickedResetCurve)
+
+        curveTuneRow = NSStackView(views: [startTempLabel, startTempStepper, maxTempLabel, maxTempStepper, NSView(), resetCurveBtn])
+        curveTuneRow.orientation = .horizontal
+        curveTuneRow.spacing = 8
+        curveTuneRow.translatesAutoresizingMaskIntoConstraints = false
+
         themeLabel.font = NSFont.systemFont(ofSize: 12, weight: .medium)
         themeLabel.textColor = .secondaryLabelColor
         themePopup.target = self
@@ -930,13 +1054,15 @@ final class ControlWindowController: NSWindowController {
         modeStack.addArrangedSubview(modeSegment)
         modeStack.addArrangedSubview(modeDescLabel)
         modeStack.addArrangedSubview(curveView)
+        modeStack.addArrangedSubview(curveTuneRow)
         modeStack.addArrangedSubview(themeRow)
         attach(modeStack, inside: modeBox)
         root.addArrangedSubview(modeBox)
         modeBox.widthAnchor.constraint(equalTo: root.widthAnchor, constant: -40).isActive = true
         modeSegment.widthAnchor.constraint(equalTo: modeStack.widthAnchor).isActive = true
         curveView.widthAnchor.constraint(equalTo: modeStack.widthAnchor).isActive = true
-        curveView.heightAnchor.constraint(equalToConstant: 112).isActive = true
+        curveView.heightAnchor.constraint(equalToConstant: 110).isActive = true
+        curveTuneRow.widthAnchor.constraint(equalTo: modeStack.widthAnchor).isActive = true
         themeRow.widthAnchor.constraint(equalTo: modeStack.widthAnchor).isActive = true
 
         // 3. Fans + Manual RPM Slider Card
@@ -1037,6 +1163,7 @@ final class ControlWindowController: NSWindowController {
 
         themeLabel.stringValue = L10n.t("Menu Bar Color:", "状态栏配色:")
         loginCheckbox.title = L10n.t("Launch at Login", "开机自启菜单栏")
+        resetCurveBtn.title = L10n.t("Reset Curve", "恢复默认曲线")
         themePopup.removeAllItems()
         for t in ColorTheme.allCases {
             themePopup.addItem(withTitle: t.label)
@@ -1118,8 +1245,8 @@ final class ControlWindowController: NSWindowController {
                 : L10n.t("Battery", "电池 (Battery)")
             let dutyStr = d.duty_pct.map { String(format: "%.0f%%", $0) } ?? L10n.t("System Auto", "系统自动")
             detailLabel.stringValue = L10n.t(
-                "Power: \(powerStr)  ·  Effective: \(String(format: "%.1f°C", d.ema_temp)) (Driver: \(d.driver))  ·  Duty: \(dutyStr)",
-                "电源: \(powerStr)  ·  有效温度: \(String(format: "%.1f°C", d.ema_temp))（主导: \(d.driver)）  ·  目标占空比: \(dutyStr)"
+                "Power: \(powerStr)  ·  Effective: \(TempUnit.fmt(d.ema_temp)) (Driver: \(d.driver))  ·  Duty: \(dutyStr)",
+                "电源: \(powerStr)  ·  有效温度: \(TempUnit.fmt(d.ema_temp))（主导: \(d.driver)）  ·  目标占空比: \(dutyStr)"
             )
             installBtn.title = L10n.t("Reinstall / Restart Service", "重装 / 重启后台服务")
             uninstallBtn.isEnabled = true
@@ -1138,12 +1265,13 @@ final class ControlWindowController: NSWindowController {
         bannerView.layer?.backgroundColor = accent.withAlphaComponent(0.11).cgColor
         bannerView.layer?.borderColor = accent.withAlphaComponent(0.35).cgColor
 
+        currentMode = snap.activeMode
         if let idx = modeKeys.firstIndex(of: snap.activeMode) {
             modeSegment.selectedSegment = idx
         }
         modeDescLabel.stringValue = modeDescription(for: snap.activeMode)
 
-        // Update live thermal curve chart
+        // Update live thermal curve chart & curve tuner controls
         curveView.mode = snap.activeMode
         curveView.accentColor = ThemeColors.colorForMode(snap.activeMode)
         if let c = snap.curves[snap.activeMode] {
@@ -1155,18 +1283,35 @@ final class ControlWindowController: NSWindowController {
         curveView.liveDuty = snap.daemon?.duty_pct ?? (snap.hw?.fans.first?.percent ?? 0)
         curveView.needsDisplay = true
 
+        let editableCurve = ["balanced", "silent", "performance"].contains(snap.activeMode)
+        let startT = curveView.curvePoints.first?[0] ?? 55.0
+        let maxT = curveView.curvePoints.last?[0] ?? 88.0
+        startTempStepper.doubleValue = startT
+        maxTempStepper.doubleValue = maxT
+        startTempStepper.isEnabled = editableCurve
+        maxTempStepper.isEnabled = editableCurve
+        resetCurveBtn.isEnabled = editableCurve
+        startTempLabel.stringValue = L10n.t("Start: \(TempUnit.fmt(startT, decimals: 0))", "起转: \(TempUnit.fmt(startT, decimals: 0))")
+        maxTempLabel.stringValue = L10n.t("Full: \(TempUnit.fmt(maxT, decimals: 0))", "满速: \(TempUnit.fmt(maxT, decimals: 0))")
+
         if let fans = snap.hw?.fans {
             if fans.count > 0 {
                 let f = fans[0]
+                let prefix = fans.count == 1
+                    ? L10n.t("Fan", "风扇")
+                    : L10n.t("Left Fan", "左风扇")
                 fan0Label.stringValue = L10n.t(
-                    String(format: "Left Fan (%@): %.0f RPM  (Target %.0f · %.0f%%)", f.name, f.actual, f.target, f.percent),
-                    String(format: "左风扇 (%@): %.0f RPM  （目标 %.0f · %.0f%%）", f.name, f.actual, f.target, f.percent)
+                    String(format: "%@ (%@): %.0f RPM  (Target %.0f · %.0f%%)", prefix, f.name, f.actual, f.target, f.percent),
+                    String(format: "%@ (%@): %.0f RPM  （目标 %.0f · %.0f%%）", prefix, f.name, f.actual, f.target, f.percent)
                 )
                 fan0Bar.percent = f.percent
                 manualSlider.minValue = f.min
                 manualSlider.maxValue = f.max
             }
-            if fans.count > 1 {
+            let hasSecondFan = fans.count > 1
+            fan1Label.isHidden = !hasSecondFan
+            fan1Bar.isHidden = !hasSecondFan
+            if hasSecondFan {
                 let f = fans[1]
                 fan1Label.stringValue = L10n.t(
                     String(format: "Right Fan (%@): %.0f RPM  (Target %.0f · %.0f%%)", f.name, f.actual, f.target, f.percent),
@@ -1185,35 +1330,35 @@ final class ControlWindowController: NSWindowController {
         }
 
         cpuTile.update(
-            text: String(format: "%.0f° / %.0f°C", snap.cpuAvg, snap.cpuMax),
+            text: "\(TempUnit.fmtShort(snap.cpuAvg)) / \(TempUnit.fmt(snap.cpuMax, decimals: 0))",
             color: ThemeColors.colorForCPUTemp(snap.cpuMax)
         )
         peciTile.update(
-            text: String(format: "%.1f°C", snap.peci),
+            text: TempUnit.fmt(snap.peci),
             color: ThemeColors.colorForCPUTemp(snap.peci)
         )
         gpuTile.update(
-            text: String(format: "%.1f°C", snap.gpu),
+            text: TempUnit.fmt(snap.gpu),
             color: ThemeColors.colorForCPUTemp(snap.gpu)
         )
         ssdTile.update(
-            text: snap.ssd > 0 ? String(format: "%.1f°C", snap.ssd) : "--°C",
+            text: snap.ssd > 0 ? TempUnit.fmt(snap.ssd) : "--",
             color: ThemeColors.colorForAuxTemp(snap.ssd, warmAt: 52, hotAt: 62)
         )
         pchTile.update(
-            text: String(format: "%.1f°C", snap.pch),
+            text: TempUnit.fmt(snap.pch),
             color: ThemeColors.colorForAuxTemp(snap.pch, warmAt: 62, hotAt: 75)
         )
         heatsinkTile.update(
-            text: String(format: "%.1f°C", snap.heatsink),
+            text: TempUnit.fmt(snap.heatsink),
             color: ThemeColors.colorForAuxTemp(snap.heatsink, warmAt: 50, hotAt: 65)
         )
         battTile.update(
-            text: String(format: "%.1f°C", snap.battery),
+            text: TempUnit.fmt(snap.battery),
             color: ThemeColors.colorForAuxTemp(snap.battery, warmAt: 35, hotAt: 40)
         )
         palmTile.update(
-            text: String(format: "%.1f°C", snap.palm),
+            text: TempUnit.fmt(snap.palm),
             color: ThemeColors.colorForAuxTemp(snap.palm, warmAt: 34, hotAt: 38)
         )
     }
@@ -1242,6 +1387,22 @@ final class ControlWindowController: NSWindowController {
         } else {
             isDraggingSlider = true
         }
+    }
+
+    @objc private func curveStepperChanged() {
+        var startT = startTempStepper.doubleValue
+        var maxT = maxTempStepper.doubleValue
+        if maxT < startT + 10 {
+            maxT = min(98, startT + 10)
+            startT = max(40, maxT - 10)
+            startTempStepper.doubleValue = startT
+            maxTempStepper.doubleValue = maxT
+        }
+        onCurveChanged(currentMode, startT, maxT)
+    }
+
+    @objc private func clickedResetCurve() {
+        onCurveReset(currentMode)
     }
 
     @objc private func themePopupChanged() {
@@ -1280,6 +1441,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let defaultsSensorKey = "SmartFanMenuBarSensor"
     private let defaultsThemeKey = "SmartFanColorTheme"
     private let defaultsLangKey = "SmartFanLanguage"
+    private let defaultsUnitKey = "SmartFanTempUnit"
     private let statusAutosaveName = "SmartFanStatusItem"
 
     private let statusHeaderItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
@@ -1297,6 +1459,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var sensorItems: [MenuBarSensor: NSMenuItem] = [:]
     private var themeItems: [ColorTheme: NSMenuItem] = [:]
     private var langItems: [AppLanguage: NSMenuItem] = [:]
+    private var unitItems: [TempUnit: NSMenuItem] = [:]
     private var latestSnapshot: Snapshot?
     private let showWindowNotification = Notification.Name("com.local.smartfan.showWindow")
 
@@ -1345,6 +1508,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let savedTheme = UserDefaults.standard.string(forKey: defaultsThemeKey),
            let parsedTheme = ColorTheme(rawValue: savedTheme) {
             colorTheme = parsedTheme
+        }
+        if let savedUnit = UserDefaults.standard.string(forKey: defaultsUnitKey),
+           let parsedUnit = TempUnit(rawValue: savedUnit) {
+            TempUnit.current = parsedUnit
         }
 
         let posKey = "NSStatusItem Preferred Position \(statusAutosaveName)"
@@ -1409,6 +1576,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sensorItems.removeAll()
         themeItems.removeAll()
         langItems.removeAll()
+        unitItems.removeAll()
 
         statusHeaderItem.title = L10n.t("Reading status...", "正在读取状态...")
         statusHeaderItem.isEnabled = false
@@ -1502,6 +1670,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(sensorMenuItem)
         updateSensorCheckmarks()
 
+        // Temperature Unit submenu
+        let unitMenuItem = NSMenuItem(title: L10n.t("Temperature Unit", "温度单位"), action: nil, keyEquivalent: "")
+        let unitSub = NSMenu()
+        let units: [(TempUnit, String)] = [
+            (.celsius, L10n.t("Celsius (°C)", "摄氏度 (°C)")),
+            (.fahrenheit, L10n.t("Fahrenheit (°F)", "华氏度 (°F)"))
+        ]
+        for (u, title) in units {
+            let mi = NSMenuItem(title: title, action: #selector(selectTempUnit(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.representedObject = u.rawValue
+            unitItems[u] = mi
+            unitSub.addItem(mi)
+        }
+        unitMenuItem.submenu = unitSub
+        menu.addItem(unitMenuItem)
+        updateUnitCheckmarks()
+
         // Language submenu
         let langMenuItem = NSMenuItem(title: L10n.t("Language / 语言", "语言 / Language"), action: nil, keyEquivalent: "")
         let langSub = NSMenu()
@@ -1534,6 +1720,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         openLog.target = self
         menu.addItem(openLog)
 
+        let checkUpd = NSMenuItem(title: L10n.t("Check for Updates...", "检查更新..."), action: #selector(checkForUpdates), keyEquivalent: "")
+        checkUpd.target = self
+        menu.addItem(checkUpd)
+
         menu.addItem(.separator())
 
         let quit = NSMenuItem(title: L10n.t("Quit SmartFan Menu Bar", "退出 SmartFan 菜单栏"), action: #selector(quitApp), keyEquivalent: "q")
@@ -1554,7 +1744,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 sym.draw(in: NSRect(x: 1, y: 4, width: 15, height: 14))
             }
 
-            let tempStr = String(format: "%.0f°", temp)
+            let tempStr = TempUnit.fmtShort(temp)
             let rpmStr = rpm >= 1000 ? String(format: "%.1fk", rpm / 1000.0) : String(format: "%.0f", rpm)
 
             let topAttrs: [NSAttributedString.Key: Any] = [
@@ -1585,7 +1775,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        let tempStr = String(format: "%.0f°", temp)
+        let tempStr = TempUnit.fmtShort(temp)
         let rpmStr = String(format: "%.0f", rpm)
         let text: String
         switch displayStyle {
@@ -1645,8 +1835,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let pwr = d.power_source == "ac" ? L10n.t("AC", "插电") : L10n.t("Battery", "电池")
             let duty = d.duty_pct.map { String(format: "%.0f%%", $0) } ?? L10n.t("Auto", "系统自动")
             detailHeaderItem.title = L10n.t(
-                "   \(pwr) · Driver: \(d.driver) \(String(format: "%.1f°C", d.ema_temp)) · Duty \(duty)",
-                "   \(pwr) · 主导: \(d.driver) \(String(format: "%.1f°C", d.ema_temp)) · 占空比 \(duty)"
+                "   \(pwr) · Driver: \(d.driver) \(TempUnit.fmt(d.ema_temp)) · Duty \(duty)",
+                "   \(pwr) · 主导: \(d.driver) \(TempUnit.fmt(d.ema_temp)) · 占空比 \(duty)"
             )
             detailHeaderItem.isHidden = false
             quickInstallItem.isHidden = true
@@ -1664,12 +1854,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let fans = snapshot.hw?.fans {
             if fans.count > 0 {
                 let f = fans[0]
-                fan0Item.title = L10n.t(
-                    String(format: "   Left Fan: %.0f RPM (%.0f%%)", f.actual, f.percent),
-                    String(format: "   左风扇: %.0f RPM (%.0f%%)", f.actual, f.percent)
-                )
+                let prefix = fans.count == 1
+                    ? L10n.t("Fan", "风扇")
+                    : L10n.t("Left Fan", "左风扇")
+                fan0Item.title = String(format: "   %@: %.0f RPM (%.0f%%)", prefix, f.actual, f.percent)
             }
-            if fans.count > 1 {
+            let hasSecondFan = fans.count > 1
+            fan1Item.isHidden = !hasSecondFan
+            if hasSecondFan {
                 let f = fans[1]
                 fan1Item.title = L10n.t(
                     String(format: "   Right Fan: %.0f RPM (%.0f%%)", f.actual, f.percent),
@@ -1678,12 +1870,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         cpuItem.title = L10n.t(
-            String(format: "   CPU: Avg %.1f°C / Max %.0f°C · PECI %.1f°C · SSD %.0f°C", snapshot.cpuAvg, snapshot.cpuMax, snapshot.peci, snapshot.ssd),
-            String(format: "   CPU: 均值 %.1f°C / 最高 %.0f°C · PECI %.1f°C · SSD %.0f°C", snapshot.cpuAvg, snapshot.cpuMax, snapshot.peci, snapshot.ssd)
+            "   CPU: Avg \(TempUnit.fmt(snapshot.cpuAvg)) / Max \(TempUnit.fmt(snapshot.cpuMax, decimals: 0)) · PECI \(TempUnit.fmt(snapshot.peci)) · SSD \(TempUnit.fmt(snapshot.ssd, decimals: 0))",
+            "   CPU: 均值 \(TempUnit.fmt(snapshot.cpuAvg)) / 最高 \(TempUnit.fmt(snapshot.cpuMax, decimals: 0)) · PECI \(TempUnit.fmt(snapshot.peci)) · SSD \(TempUnit.fmt(snapshot.ssd, decimals: 0))"
         )
         auxSensorItem.title = L10n.t(
-            String(format: "   iGPU %.0f°C · PCH %.0f°C · Batt %.1f°C · Palm %.1f°C", snapshot.gpu, snapshot.pch, snapshot.battery, snapshot.palm),
-            String(format: "   核显 %.0f°C · PCH %.0f°C · 电池 %.1f°C · 掌托 %.1f°C", snapshot.gpu, snapshot.pch, snapshot.battery, snapshot.palm)
+            "   iGPU \(TempUnit.fmt(snapshot.gpu, decimals: 0)) · PCH \(TempUnit.fmt(snapshot.pch, decimals: 0)) · Batt \(TempUnit.fmt(snapshot.battery)) · Palm \(TempUnit.fmt(snapshot.palm))",
+            "   核显 \(TempUnit.fmt(snapshot.gpu, decimals: 0)) · PCH \(TempUnit.fmt(snapshot.pch, decimals: 0)) · 电池 \(TempUnit.fmt(snapshot.battery)) · 掌托 \(TempUnit.fmt(snapshot.palm))"
         )
 
         if let wc = windowController, wc.window?.isVisible == true {
@@ -1759,8 +1951,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    @objc private func selectTempUnit(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let unit = TempUnit(rawValue: raw) else { return }
+        TempUnit.current = unit
+        UserDefaults.standard.set(raw, forKey: defaultsUnitKey)
+        updateUnitCheckmarks()
+        if let snap = latestSnapshot {
+            apply(snapshot: snap)
+        }
+    }
+
     @objc private func toggleLaunchAtLoginMenu() {
         setLaunchAtLogin(!LaunchAtLoginManager.isEnabled)
+    }
+
+    private func updateUnitCheckmarks() {
+        for (u, item) in unitItems { item.state = (u == TempUnit.current) ? .on : .off }
     }
 
     private func updateStyleCheckmarks() {
@@ -1785,6 +1992,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 backend: backend,
                 currentTheme: colorTheme,
                 onModeChanged: { [weak self] mode, rpm in self?.switchMode(to: mode, manualRpm: rpm) },
+                onCurveChanged: { [weak self] mode, startT, maxT in
+                    if self?.backend.updateProfileCurve(mode: mode, startTemp: startT, maxTemp: maxT) == true {
+                        self?.refreshNow()
+                    }
+                },
+                onCurveReset: { [weak self] mode in
+                    if self?.backend.resetProfileCurve(mode: mode) == true {
+                        self?.refreshNow()
+                    }
+                },
                 onThemeChanged: { [weak self] theme in self?.applyTheme(theme) },
                 onLoginToggle: { [weak self] on in self?.setLaunchAtLogin(on) },
                 onInstallAction: { [weak self] in self?.installDaemon() },
@@ -1854,6 +2071,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate(ignoringOtherApps: true)
             alert.runModal()
         }
+    }
+
+    @objc private func checkForUpdates() {
+        let currentVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.1.0"
+        guard let url = URL(string: "https://api.github.com/repos/0x01111/SmartFan/releases/latest") else { return }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 8
+        req.setValue("SmartFan/\(currentVer)", forHTTPHeaderField: "User-Agent")
+
+        URLSession.shared.dataTask(with: req) { data, _, err in
+            DispatchQueue.main.async {
+                NSApp.activate(ignoringOtherApps: true)
+                let alert = NSAlert()
+                guard err == nil,
+                      let data = data,
+                      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let tag = obj["tag_name"] as? String else {
+                    alert.alertStyle = .warning
+                    alert.messageText = L10n.t("Update Check Failed", "检查更新失败")
+                    alert.informativeText = L10n.t("Could not reach GitHub Releases. Please check your network.", "无法连接到 GitHub Releases，请检查网络连接。")
+                    alert.runModal()
+                    return
+                }
+                let latest = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+                let htmlUrl = obj["html_url"] as? String ?? "https://github.com/0x01111/SmartFan/releases"
+                if latest.compare(currentVer, options: .numeric) == .orderedDescending {
+                    alert.alertStyle = .informational
+                    alert.messageText = L10n.t("New Version Available: \(tag)", "发现新版本：\(tag)")
+                    alert.informativeText = L10n.t("Current version: v\(currentVer). Open GitHub Releases to download the latest DMG installer?", "当前版本：v\(currentVer)。是否前往 GitHub Releases 下载新版安装包？")
+                    alert.addButton(withTitle: L10n.t("Download", "前往下载"))
+                    alert.addButton(withTitle: L10n.t("Later", "稍后"))
+                    if alert.runModal() == .alertFirstButtonReturn, let releaseUrl = URL(string: htmlUrl) {
+                        NSWorkspace.shared.open(releaseUrl)
+                    }
+                } else {
+                    alert.alertStyle = .informational
+                    alert.messageText = L10n.t("SmartFan is Up to Date", "已是最新版本")
+                    alert.informativeText = L10n.t("You are running SmartFan v\(currentVer) (latest: \(tag)).", "当前运行的 SmartFan v\(currentVer) 已是最新版本（最新：\(tag)）。")
+                    alert.runModal()
+                }
+            }
+        }.resume()
     }
 
     @objc private func quitApp() {
@@ -1941,6 +2200,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 backend: backend,
                 currentTheme: colorTheme,
                 onModeChanged: { _, _ in },
+                onCurveChanged: { _, _, _ in },
+                onCurveReset: { _ in },
                 onThemeChanged: { _ in },
                 onLoginToggle: { _ in },
                 onInstallAction: {},

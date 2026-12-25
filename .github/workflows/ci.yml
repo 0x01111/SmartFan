@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate shell scripts & plist template
+        run: |
+          bash -n build_app.sh
+          bash -n package_dmg.sh
+          bash -n install.sh
+          bash -n uninstall.sh
+          plutil -lint com.local.smartfan.plist.template
+
+      - name: Run Python unit tests
+        run: /usr/bin/python3 -m unittest discover -s tests -v
+
+      - name: Build native C SMC tool & Swift SmartFan.app
+        run: |
+          chmod +x build_app.sh scripts/generate_icon.swift
+          ./build_app.sh
+          file bin/smc-tool SmartFan.app/Contents/MacOS/SmartFan
