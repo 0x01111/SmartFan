@@ -1,6 +1,6 @@
 # SmartFan
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+[English](README.md) | [简体中文](README.zh-CN.md) | [Full User Guide](docs/USER_GUIDE.md)
 
 [![Platform](https://img.shields.io/badge/platform-macOS%2012%2B%20(Intel)-blue.svg)](#compatibility--disclaimer)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -111,9 +111,32 @@ smartfan test              # Preview target RPMs across temperatures
 smartfan log               # View daemon logs
 ```
 
-## Custom Curves
+## Architecture
 
-Edit `profiles.*.curve` (`[temp_celsius, duty_percent]`) in `config.json`. The daemon hot-reloads changes automatically within 2 seconds.
+```mermaid
+flowchart LR
+    App["SmartFan.app (Swift / AppKit)"] -->|writes mode & RPM| Cfg["config.json"]
+    CLI["smartfan CLI"] -->|writes mode & RPM| Cfg
+    Cfg -->|hot-reload every 2s| Daemon["smartfan_daemon.py (launchd root)"]
+    Daemon -->|writes live telemetry| State["/tmp/smartfan_state.json"]
+    State --> App
+    State --> CLI
+    Daemon -->|read sensors & set RPM| SMC["smc-tool (C / IOKit)"]
+    SMC <--> HW["AppleSMC Hardware"]
+```
+
+## Custom Curves & Tuning
+
+Edit `profiles.*.curve` (`[temp_celsius, duty_percent]`) in `config.json`. The daemon hot-reloads changes automatically within 2 seconds. See the [Full User Guide](docs/USER_GUIDE.md) for the complete `config.json` parameter reference, algorithm formulas, and menu bar customization options.
+
+## FAQ
+
+- **macOS says "SmartFan cannot be opened because the developer cannot be verified"?**
+  SmartFan is open-source and ad-hoc signed. Right-click `SmartFan.app` → **Open**, or run `xattr -cr /Applications/SmartFan.app`.
+- **Menu bar icon hidden in a crowded menu bar?**
+  Switch to **Two-Line Compact** (`46° / 2.2k`) in *Menu Bar Display*, then hold `⌘ Command` and drag SmartFan closer to the right edge.
+- **How do I return to Apple's default fan behavior?**
+  Select **Auto** mode anytime, or uninstall cleanly with **Uninstall Service** / `sudo /usr/local/share/smartfan/uninstall.sh`.
 
 ## Running Unit Tests
 

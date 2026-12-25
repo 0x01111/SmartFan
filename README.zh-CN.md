@@ -1,6 +1,6 @@
 # SmartFan
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+[English](README.md) | [简体中文](README.zh-CN.md) | [详细使用手册](docs/USER_GUIDE.zh-CN.md)
 
 [![Platform](https://img.shields.io/badge/platform-macOS%2012%2B%20(Intel)-blue.svg)](#兼容性与免责声明)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -111,9 +111,32 @@ smartfan test              # 预览各模式在不同温度下的目标转速
 smartfan log               # 查看守护进程日志
 ```
 
-## 自定义温控曲线
+## 系统架构
 
-直接编辑根目录下的 `config.json` 中的 `profiles.*.curve`（格式为 `[温度°C, 风扇百分比%]`），保存后守护进程会在 2 秒内自动热加载，无需重启。
+```mermaid
+flowchart LR
+    App["SmartFan.app (Swift / AppKit)"] -->|写入模式与定速| Cfg["config.json"]
+    CLI["smartfan 命令行"] -->|写入模式与定速| Cfg
+    Cfg -->|每 2 秒热加载| Daemon["smartfan_daemon.py (launchd root)"]
+    Daemon -->|输出实时遥测| State["/tmp/smartfan_state.json"]
+    State --> App
+    State --> CLI
+    Daemon -->|读写传感器与转速| SMC["smc-tool (C / IOKit)"]
+    SMC <--> HW["AppleSMC 硬件"]
+```
+
+## 自定义曲线与进阶调优
+
+直接编辑 `config.json` 中的 `profiles.*.curve`（格式 `[温度°C, 转速百分比%]`），保存后守护进程会在 2 秒内自动热加载。完整的参数对照表、多传感器融合公式和排错指南请查阅 [详细使用手册](docs/USER_GUIDE.zh-CN.md)。
+
+## 常见问题（FAQ）
+
+- **首次打开提示「无法验证开发者」？**
+  本项目为开源自签名应用，右键 `SmartFan.app` → 选择「打开」即可，或在终端运行 `xattr -cr /Applications/SmartFan.app`。
+- **状态栏图标太多被挤掉看不到？**
+  在「状态栏显示」里使用 **双行紧凑**（`46° / 2.2k`），并按住 `⌘ Command` 键将图标往右上角时钟附近拖动。
+- **想恢复苹果原厂风扇策略？**
+  随时切到 **原厂自动（Auto）** 模式，或在控制面板点击 **「卸载服务」** / 执行 `sudo /usr/local/share/smartfan/uninstall.sh`。
 
 ## 运行单元测试
 
