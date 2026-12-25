@@ -62,6 +62,7 @@ struct DaemonSummary: Codable {
 struct DaemonState: Codable {
     let timestamp: Double
     let pid: Int
+    let config_path: String?
     let mode: String
     let emergency: Bool
     let power_source: String
@@ -310,16 +311,44 @@ final class SmartFanBackend {
         return baseDir + "/bin/smc-tool"
     }
     var configPath: String {
-        if FileManager.default.fileExists(atPath: "/usr/local/share/smartfan/config.json") {
+        let fm = FileManager.default
+        // 1. Prefer the exact config_path reported by the live running daemon
+        if let state = readDaemonState(),
+           Date().timeIntervalSince1970 - state.timestamp < 15.0,
+           let livePath = state.config_path,
+           fm.fileExists(atPath: livePath) {
+            return livePath
+        }
+        // 2. Check the installed LaunchDaemon plist so app and daemon always share the exact same config.json
+        if let plistPath = Self.detectInstalledConfigPath(),
+           fm.fileExists(atPath: plistPath) {
+            return plistPath
+        }
+        // 3. Standard system install path
+        if fm.fileExists(atPath: "/usr/local/share/smartfan/config.json") {
             return "/usr/local/share/smartfan/config.json"
         }
-        if FileManager.default.fileExists(atPath: baseDir + "/config.json") {
+        // 4. Local/bundled fallback
+        if fm.fileExists(atPath: baseDir + "/config.json") {
             return baseDir + "/config.json"
         }
-        if let r = resourceDir, FileManager.default.fileExists(atPath: r + "/config.json") {
+        if let r = resourceDir, fm.fileExists(atPath: r + "/config.json") {
             return r + "/config.json"
         }
         return baseDir + "/config.json"
+    }
+
+    private static func detectInstalledConfigPath() -> String? {
+        let plistUrl = URL(fileURLWithPath: "/Library/LaunchDaemons/com.local.smartfan.plist")
+        guard let data = try? Data(contentsOf: plistUrl),
+              let obj = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let args = obj["ProgramArguments"] as? [String],
+              args.count >= 2 else {
+            return nil
+        }
+        let daemonUrl = URL(fileURLWithPath: args[1])
+        let baseUrl = daemonUrl.deletingLastPathComponent().deletingLastPathComponent()
+        return baseUrl.appendingPathComponent("config.json").path
     }
     var installScriptPath: String {
         if let r = resourceDir, FileManager.default.isExecutableFile(atPath: r + "/install.sh") {

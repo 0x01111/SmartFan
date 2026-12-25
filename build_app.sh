@@ -6,7 +6,7 @@ APP_DIR="${BASE_DIR}/SmartFan.app"
 CONTENTS="${APP_DIR}/Contents"
 MACOS_DIR="${CONTENTS}/MacOS"
 RES_DIR="${CONTENTS}/Resources"
-VERSION="${SMARTFAN_VERSION:-1.3.1}"
+VERSION="${SMARTFAN_VERSION:-1.3.2}"
 
 # Build Intel x86_64 smc-tool (works on both Intel and Apple Silicon build hosts)
 echo "Compiling bin/smc-tool (x86_64)..."

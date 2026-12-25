@@ -1,5 +1,10 @@
 # Changelog
 
+## [v1.3.2] - 2026-12-25
+
+### Fixed
+- Fixed an issue where `SmartFan.app` could write mode changes to its bundled `Resources/config.json` instead of the active daemon's `config.json`. The daemon now publishes `config_path` in `/tmp/smartfan_state.json` and the app also inspects `/Library/LaunchDaemons/com.local.smartfan.plist` to guarantee app and daemon always share the exact same config file.
+
 ## [v1.3.1] - 2026-12-25
 
 ### Added

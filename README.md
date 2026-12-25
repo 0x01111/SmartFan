@@ -4,7 +4,7 @@
 
 [![Platform](https://img.shields.io/badge/platform-macOS%2012%2B%20(Intel)-blue.svg)](#compatibility--disclaimer)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.3.1-orange.svg)](https://github.com/0x01111/SmartFan/releases)
+[![Release](https://img.shields.io/badge/release-v1.3.2-orange.svg)](https://github.com/0x01111/SmartFan/releases)
 
 A lightweight, open-source, multi-sensor intelligent fan control suite for **Intel Macs**, featuring:
 - **Native AppleSMC CLI (`smc-tool`)**: Pure C + IOKit, zero external dependencies
@@ -66,7 +66,7 @@ Switch modes anytime from the menu bar, control panel, or CLI (hot-reloads withi
 ## Quick Start
 
 ### Option A: Download Prebuilt Installer (Recommended)
-1. Download **`SmartFan-v1.3.1-macOS-Intel.dmg`** from [GitHub Releases](https://github.com/0x01111/SmartFan/releases).
+1. Download **`SmartFan-v1.3.2-macOS-Intel.dmg`** from [GitHub Releases](https://github.com/0x01111/SmartFan/releases).
 2. Open the `.dmg` and drag **`SmartFan.app`** into **Applications**.
 3. Open **`SmartFan.app`** (on first launch, right-click → **Open** if macOS warns about an ad-hoc signed app).
 4. Click **Install / Start Service** in the control panel and enter your admin password once.

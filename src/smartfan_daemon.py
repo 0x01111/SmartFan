@@ -283,6 +283,7 @@ class SmartFanController:
         state = {
             "timestamp": now,
             "pid": os.getpid(),
+            "config_path": str(CONFIG_PATH),
             "mode": decision["mode"],
             "emergency": decision["emergency"],
             "power_source": decision["power_source"],
