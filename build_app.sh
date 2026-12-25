@@ -6,7 +6,7 @@ APP_DIR="${BASE_DIR}/SmartFan.app"
 CONTENTS="${APP_DIR}/Contents"
 MACOS_DIR="${CONTENTS}/MacOS"
 RES_DIR="${CONTENTS}/Resources"
-VERSION="${SMARTFAN_VERSION:-1.1.0}"
+VERSION="${SMARTFAN_VERSION:-1.3.1}"
 
 # Build Intel x86_64 smc-tool (works on both Intel and Apple Silicon build hosts)
 echo "Compiling bin/smc-tool (x86_64)..."
@@ -22,6 +22,9 @@ echo "Compiling SmartFan.app (x86_64)..."
 swiftc -O -target x86_64-apple-macos12.0 -framework Cocoa -framework Foundation \
   "${BASE_DIR}/src/SmartFanApp.swift" \
   -o "${MACOS_DIR}/SmartFan"
+
+echo "Generating AppIcon.icns..."
+swift "${BASE_DIR}/scripts/generate_icon.swift" "${RES_DIR}/AppIcon.icns"
 
 # Bundle all runtime files inside SmartFan.app/Contents/Resources so the .app is 100% self-contained
 cp "${BASE_DIR}/bin/smc-tool" "${RES_DIR}/bin/smc-tool"
@@ -42,6 +45,8 @@ cat > "${CONTENTS}/Info.plist" << EOF
     <string>en</string>
     <key>CFBundleExecutable</key>
     <string>SmartFan</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>com.local.smartfan.app</string>
     <key>CFBundleInfoDictionaryVersion</key>

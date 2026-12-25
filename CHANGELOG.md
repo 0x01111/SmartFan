@@ -1,5 +1,10 @@
 # Changelog
 
+## [v1.3.1] - 2026-12-25
+
+### Added
+- Native macOS application icon (`AppIcon.icns`) generated from the menu bar `wind` SF Symbol via `scripts/generate_icon.swift` and automatically bundled by `build_app.sh`.
+
 ## [v1.3.0] - 2026-12-25
 
 ### Added
