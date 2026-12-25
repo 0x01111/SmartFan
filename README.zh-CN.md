@@ -4,7 +4,7 @@
 
 [![Platform](https://img.shields.io/badge/platform-macOS%2012%2B%20(Intel)-blue.svg)](#兼容性与免责声明)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.2.0-orange.svg)](https://github.com/0x01111/SmartFan/releases)
+[![Release](https://img.shields.io/badge/release-v1.3.0-orange.svg)](https://github.com/0x01111/SmartFan/releases)
 
 轻量、开源、原生多传感器融合的 **Intel Mac 智能风扇温控套件**，包含：
 - **原生 AppleSMC 控制工具（`smc-tool`）**：纯 C + IOKit，零第三方依赖
@@ -38,7 +38,7 @@
 | **多点非线性温控曲线** | 支持（5 点分段插值） | 不支持（单段直线） | 苹果固定策略 |
 | **非对称 EMA 平滑 + 滞回防抖 + 速率限制** | 支持（快升缓降） | 基础趋势滤波 | 支持 |
 | **插电 / 电池自动感知** | 支持（电池自动偏安静 +3°C） | 不支持 | 部分支持 |
-| **多模式预设与一键热切换** | 支持（4 种模式，2 秒热生效） | 仅 Pro 版支持 | 不支持 |
+| **多模式预设与一键热切换** | 支持（5 种模式，2 秒热生效） | 仅 Pro 版支持 | 不支持 |
 | **高温强制兜底 + 退出自动交回原厂** | 支持（≥92°C 满转 + 退出恢复） | 支持 | 系统内置 |
 | **彩色动态状态栏 App** | 支持（6 种配色 + 温感变色） | 单色图标 | 无 |
 | **命令行工具 & JSON 配置文件** | 支持（`smartfan` + `config.json`） | 不支持 | 无 |
@@ -55,6 +55,7 @@
 | **均衡（`balanced`）**（默认） | 55°C | 88°C | 日常推荐，轻载静音、中高负载平滑积极散热 |
 | **静音（`silent`）** | 62°C | 93°C | 夜间、开会或纯文档/网页浏览 |
 | **性能强冷（`performance`）** | 48°C | 83°C | 编译、渲染、高负载任务，优先压温防降频 |
+| **全速（`full_blast`）** | 立即满转 | 立即满转 | 所有风扇立刻 100% 满速运转，极限快速降温 |
 | **原厂自动（`auto`）** | 系统决定 | 系统决定 | 完全交回 macOS SMC 自动控制 |
 
 - **插电 / 电池自适应**：使用电池时，`balanced` 与 `silent` 模式会自动往安静方向偏移 `+3°C`。
@@ -65,7 +66,7 @@
 ## 快速开始
 
 ### 方式一：直接下载安装包（推荐，免编译）
-1. 前往 [GitHub Releases](https://github.com/0x01111/SmartFan/releases) 下载 **`SmartFan-v1.2.0-macOS-Intel.dmg`**。
+1. 前往 [GitHub Releases](https://github.com/0x01111/SmartFan/releases) 下载 **`SmartFan-v1.3.0-macOS-Intel.dmg`**。
 2. 双击打开 `.dmg`，将 **`SmartFan.app`** 拖入 **Applications（应用程序）**。
 3. 打开 **`SmartFan.app`**（首次打开若系统提示未公证签名，右键 App 选择「打开」即可）。
 4. 在控制面板中点击 **「安装 / 启动后台服务」**，输入一次管理员密码即可完成安装。
@@ -101,6 +102,7 @@ smartfan mode              # 查看所有模式
 smartfan mode silent       # 切换静音模式（热生效）
 smartfan mode balanced     # 切换均衡模式
 smartfan mode performance  # 切换强冷模式
+smartfan mode full_blast   # 切换全速模式（所有风扇 100% 满转）
 smartfan mode auto         # 交回苹果原厂控制
 smartfan test              # 预览各模式在不同温度下的目标转速
 smartfan log               # 查看守护进程日志

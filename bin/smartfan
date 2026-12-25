@@ -174,7 +174,7 @@ def main() -> int:
     p_watch = sub.add_parser("watch", help="实时监控面板")
     p_watch.add_argument("-i", "--interval", type=float, default=2.0, help="刷新间隔秒数")
 
-    p_mode = sub.add_parser("mode", help="查看或切换温控模式 (balanced/silent/performance/auto)")
+    p_mode = sub.add_parser("mode", help="查看或切换温控模式 (balanced/silent/performance/full_blast/auto)")
     p_mode.add_argument("name", nargs="?", help="目标模式名")
 
     sub.add_parser("test", help="预览各模式在不同温度下的目标转速")

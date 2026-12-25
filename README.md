@@ -4,7 +4,7 @@
 
 [![Platform](https://img.shields.io/badge/platform-macOS%2012%2B%20(Intel)-blue.svg)](#compatibility--disclaimer)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.2.0-orange.svg)](https://github.com/0x01111/SmartFan/releases)
+[![Release](https://img.shields.io/badge/release-v1.3.0-orange.svg)](https://github.com/0x01111/SmartFan/releases)
 
 A lightweight, open-source, multi-sensor intelligent fan control suite for **Intel Macs**, featuring:
 - **Native AppleSMC CLI (`smc-tool`)**: Pure C + IOKit, zero external dependencies
@@ -38,7 +38,7 @@ A lightweight, open-source, multi-sensor intelligent fan control suite for **Int
 | **Multi-Point Non-Linear Curve** | Yes (5-point piecewise) | No (single linear ramp) | Fixed by Apple |
 | **Asymmetric EMA + Hysteresis + Rate Limiting** | Yes (fast up, smooth down) | Basic tendency | Yes |
 | **AC vs. Battery Auto-Adaptation** | Yes (`+3°C` quieter on battery) | No | Partial |
-| **Multiple Saved Presets & Instant Switching** | Yes (4 modes, hot-reload) | Pro only | No |
+| **Multiple Saved Presets & Instant Switching** | Yes (5 modes, hot-reload) | Pro only | No |
 | **Emergency Thermal Override & Exit Failsafe** | Yes (`>=92°C` full blast + auto restore) | Yes | Built-in |
 | **Native Menu Bar App with Dynamic Color Themes** | Yes (6 themes + thermal colors) | Monochrome icon | No |
 | **CLI & Scriptable JSON Config** | Yes (`smartfan` + `config.json`) | No | No |
@@ -55,6 +55,7 @@ Switch modes anytime from the menu bar, control panel, or CLI (hot-reloads withi
 | **`balanced`** (Default) | 55°C | 88°C | Daily use — whisper-quiet under light load, smooth active cooling under load |
 | **`silent`** | 62°C | 93°C | Nighttime, meetings, reading, and light browsing |
 | **`performance`** | 48°C | 83°C | Compiling, video rendering, and sustained heavy workloads |
+| **`full_blast`** | Immediate | Immediate | 100% maximum RPM on all fans for rapid cooling |
 | **`auto`** | System SMC | System SMC | Hands fan control completely back to macOS default SMC |
 
 - **Battery awareness**: On battery power, `balanced` and `silent` shift `+3°C` quieter automatically.
@@ -65,7 +66,7 @@ Switch modes anytime from the menu bar, control panel, or CLI (hot-reloads withi
 ## Quick Start
 
 ### Option A: Download Prebuilt Installer (Recommended)
-1. Download **`SmartFan-v1.2.0-macOS-Intel.dmg`** from [GitHub Releases](https://github.com/0x01111/SmartFan/releases).
+1. Download **`SmartFan-v1.3.0-macOS-Intel.dmg`** from [GitHub Releases](https://github.com/0x01111/SmartFan/releases).
 2. Open the `.dmg` and drag **`SmartFan.app`** into **Applications**.
 3. Open **`SmartFan.app`** (on first launch, right-click → **Open** if macOS warns about an ad-hoc signed app).
 4. Click **Install / Start Service** in the control panel and enter your admin password once.
@@ -101,6 +102,7 @@ smartfan mode              # List available modes
 smartfan mode silent       # Switch to silent mode (hot-reloads in 2s)
 smartfan mode balanced     # Switch to balanced mode
 smartfan mode performance  # Switch to performance mode
+smartfan mode full_blast   # Spin all fans at 100% max RPM
 smartfan mode auto         # Restore Apple SMC automatic control
 smartfan test              # Preview target RPMs across temperatures
 smartfan log               # View daemon logs

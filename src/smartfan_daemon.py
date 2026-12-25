@@ -196,6 +196,7 @@ class SmartFanController:
                 "summary": summary,
             }
 
+        is_full_blast = (mode == "full_blast") or emergency
         profile = profiles.get(mode) or profiles.get("balanced")
         curve = profile["curve"]
 
@@ -204,7 +205,7 @@ class SmartFanController:
         if power_source == "battery" and mode in ("balanced", "silent"):
             temp_for_curve -= float(self.config.get("battery_temp_offset_c", 3.0))
 
-        base_pct = 100.0 if emergency else interpolate_curve(temp_for_curve, curve)
+        base_pct = 100.0 if is_full_blast else interpolate_curve(temp_for_curve, curve)
 
         hyst_rpm = float(self.config.get("hysteresis_rpm", 80))
         max_up = float(self.config.get("max_ramp_up_rpm", 450))
@@ -218,13 +219,13 @@ class SmartFanController:
             mx = float(fan["max"])
 
             pct = base_pct
-            if fid == 1 and not emergency and 0.0 < pct < 95.0:
+            if fid == 1 and not is_full_blast and 0.0 < pct < 95.0:
                 pct = max(0.0, pct + right_offset)
 
             desired = mn + (mx - mn) * (pct / 100.0)
             prev = self.last_target_rpm.get(fid, float(fan.get("actual", mn)))
 
-            if emergency:
+            if is_full_blast:
                 final_rpm = mx
             else:
                 # Hysteresis: ignore tiny oscillations unless snapping to min or max

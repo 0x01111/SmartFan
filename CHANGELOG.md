@@ -1,5 +1,13 @@
 # Changelog
 
+## [v1.3.0] - 2026-12-25
+
+### Added
+- **Full Blast (`full_blast`)** mode in daemon, CLI, menu bar, and control panel (spins all fans at 100% maximum RPM immediately).
+
+### Fixed
+- Fixed an AppKit `NSMenuItem` reuse bug where switching the menu bar language (`Language / 语言 -> English / 简体中文`) failed to update the top-right menu bar dropdown.
+
 ## [v1.2.0] - 2026-12-25
 
 ### Added

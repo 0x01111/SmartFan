@@ -196,6 +196,7 @@ enum ThemeColors {
         case "balanced": return modeBlue
         case "silent": return goodGreen
         case "performance": return warmAmber
+        case "full_blast": return hotRed
         case "auto": return modePurple
         default: return modeBlue
         }
@@ -463,7 +464,7 @@ final class ControlWindowController: NSWindowController {
     private let fanBox = NSBox()
     private let sensorBox = NSBox()
 
-    private let modeSegment = NSSegmentedControl(labels: ["", "", "", ""], trackingMode: .selectOne, target: nil, action: nil)
+    private let modeSegment = NSSegmentedControl(labels: ["", "", "", "", ""], trackingMode: .selectOne, target: nil, action: nil)
     private let modeDescLabel = NSTextField(labelWithString: "")
     private let themeLabel = NSTextField(labelWithString: "")
     private let themePopup = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -484,7 +485,7 @@ final class ControlWindowController: NSWindowController {
     private let editBtn = NSButton(title: "", target: nil, action: nil)
     private let uninstallBtn = NSButton(title: "", target: nil, action: nil)
 
-    private let modeKeys = ["balanced", "silent", "performance", "auto"]
+    private let modeKeys = ["balanced", "silent", "performance", "full_blast", "auto"]
     private var currentTheme: ColorTheme
 
     init(
@@ -503,7 +504,7 @@ final class ControlWindowController: NSWindowController {
         self.onUninstallAction = onUninstallAction
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 510, height: 505),
+            contentRect: NSRect(x: 0, y: 0, width: 530, height: 505),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -680,7 +681,8 @@ final class ControlWindowController: NSWindowController {
         modeSegment.setLabel(L10n.t("Balanced", "均衡"), forSegment: 0)
         modeSegment.setLabel(L10n.t("Silent", "静音"), forSegment: 1)
         modeSegment.setLabel(L10n.t("Performance", "性能强冷"), forSegment: 2)
-        modeSegment.setLabel(L10n.t("Auto", "原厂自动"), forSegment: 3)
+        modeSegment.setLabel(L10n.t("Full Blast", "全速"), forSegment: 3)
+        modeSegment.setLabel(L10n.t("Auto", "原厂自动"), forSegment: 4)
 
         themeLabel.stringValue = L10n.t("Menu Bar Color:", "状态栏配色:")
         themePopup.removeAllItems()
@@ -717,6 +719,11 @@ final class ControlWindowController: NSWindowController {
             return L10n.t(
                 "Performance: Earlier ramp-up starting at 48°C for compiling, rendering, and sustained loads.",
                 "性能强冷：更早提速压低温度，适合编译、渲染与高负载任务"
+            )
+        case "full_blast":
+            return L10n.t(
+                "Full Blast: Spins all fans at 100% maximum RPM immediately for rapid cooling.",
+                "全速模式：所有风扇立刻 100% 满转，提供极限快速降温"
             )
         case "auto":
             return L10n.t(
@@ -1049,8 +1056,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func buildMenu() {
-        menu = NSMenu()
-        menu.autoenablesItems = false
+        // Detach reused NSMenuItems from any previous menu before rebuilding (prevents AppKit exception on language switch)
+        menu?.removeAllItems()
+        if menu == nil {
+            menu = NSMenu()
+            menu.autoenablesItems = false
+        }
         modeItems.removeAll()
         styleItems.removeAll()
         themeItems.removeAll()
@@ -1077,6 +1088,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ("balanced", L10n.t("🔵 Balanced", "🔵 均衡模式 (Balanced)")),
             ("silent", L10n.t("🟢 Silent", "🟢 静音模式 (Silent)")),
             ("performance", L10n.t("🟠 Performance", "🟠 性能强冷 (Performance)")),
+            ("full_blast", L10n.t("🔴 Full Blast (100%)", "🔴 全速运转 (Full Blast)")),
             ("auto", L10n.t("🟣 System Auto", "🟣 苹果原厂自动 (Auto)"))
         ]
         for (key, label) in modes {

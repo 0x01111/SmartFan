@@ -86,6 +86,17 @@ class TestSmartFanController(unittest.TestCase):
         self.assertEqual(d["mode"], "auto")
         self.assertEqual(d["targets"], {})
 
+    def test_full_blast_mode(self):
+        cfg = dict(self.cfg)
+        cfg["mode"] = "full_blast"
+        ctrl = SmartFanController(cfg, dry_run=True)
+        ctrl.last_target_rpm = {0: 2160.0, 1: 2000.0}
+        d = ctrl.compute_targets(MOCK_FANS, {"TC1C": 42.0, "TC2C": 42.0, "TC0E": 43.0}, "battery")
+        self.assertEqual(d["mode"], "full_blast")
+        self.assertEqual(d["duty_pct"], 100.0)
+        self.assertEqual(d["targets"][0], 6156)
+        self.assertEqual(d["targets"][1], 5700)
+
 
 if __name__ == "__main__":
     unittest.main()
