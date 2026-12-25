@@ -1,5 +1,10 @@
 # Changelog
 
+## [v2.1.2] - 2026-12-25
+
+### Fixed
+- Fixed a permission error where non-root mode switching and curve tuning failed when `/usr/local/share/smartfan/config.json` (`0666`) lived inside a root-owned directory (`0755`). Both `SmartFan.app` and `smartfan` CLI now write `config.json` in-place instead of creating a `.tmp` file in the root-owned directory.
+
 ## [v2.1.1] - 2026-12-25
 
 ### Improved

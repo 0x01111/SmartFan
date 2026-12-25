@@ -135,9 +135,14 @@ def cmd_mode(args) -> int:
     cfg["mode"] = args.name
     if args.rpm is not None:
         cfg["manual_rpm"] = int(args.rpm)
-    tmp = CONFIG_PATH.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, CONFIG_PATH)
+    payload = json.dumps(cfg, ensure_ascii=False, indent=2) + "\n"
+    try:
+        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+            f.write(payload)
+    except PermissionError:
+        tmp = CONFIG_PATH.with_suffix(".json.tmp")
+        tmp.write_text(payload, encoding="utf-8")
+        os.replace(tmp, CONFIG_PATH)
     extra = f" ({cfg.get('manual_rpm')} RPM)" if args.name == "manual" else ""
     print(f"已切换模式为: {args.name}{extra}（守护进程将在 2 秒内自动热生效）")
     return 0

@@ -773,13 +773,24 @@ final class SmartFanBackend {
         guard let out = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]) else {
             return false
         }
-        let tmp = URL(fileURLWithPath: configPath + ".tmp")
+        return writeConfigBytes(out, to: url)
+    }
+
+    private func writeConfigBytes(_ data: Data, to url: URL) -> Bool {
+        // Direct in-place write works even when config.json (0666) lives inside a root-owned directory (0755)
         do {
-            try out.write(to: tmp, options: .atomic)
-            _ = try FileManager.default.replaceItemAt(url, withItemAt: tmp)
+            let fh = try FileHandle(forWritingTo: url)
+            defer { try? fh.close() }
+            try fh.truncate(atOffset: 0)
+            fh.write(data)
             return true
         } catch {
-            return false
+            do {
+                try data.write(to: url, options: .atomic)
+                return true
+            } catch {
+                return false
+            }
         }
     }
 
@@ -803,14 +814,7 @@ final class SmartFanBackend {
         guard let out = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]) else {
             return false
         }
-        let tmp = URL(fileURLWithPath: configPath + ".tmp")
-        do {
-            try out.write(to: tmp, options: .atomic)
-            _ = try FileManager.default.replaceItemAt(url, withItemAt: tmp)
-            return true
-        } catch {
-            return false
-        }
+        return writeConfigBytes(out, to: url)
     }
 
     func runAdminScript(_ scriptPath: String, completion: @escaping (Bool, String) -> Void) {
