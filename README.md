@@ -20,6 +20,8 @@ A lightweight, open-source, multi-sensor intelligent fan control suite for **Int
 
 ---
 
+[A1398 field test](docs/A1398.md) · Compare display setups with a read-only thermal report.
+
 ## Screenshots
 
 ### Menu Bar Color Themes
