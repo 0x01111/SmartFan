@@ -183,10 +183,10 @@ static int cmd_status(io_connect_t conn) {
     }
 
     uint16_t force_bits = 0;
-    if (smc_read_key(conn, "FS! ", &v) == 0) {
-        force_bits = decode_ui16(&v);
-    }
+    if (smc_read_key(conn, "FS! ", &v) != 0 || v.dataSize != 2) return 1;
+    force_bits = decode_ui16(&v);
 
+    if (fan_count < 1 || fan_count > 10) return 1;
     printf("{\n");
     printf("  \"force_bits\": %u,\n", force_bits);
     printf("  \"fans\": [\n");
@@ -271,9 +271,8 @@ static int cmd_set(io_connect_t conn, int fan_idx, double rpm) {
     if (rpm > mx) rpm = mx;
 
     uint16_t force_bits = 0;
-    if (smc_read_key(conn, "FS! ", &v_fs) == 0) {
-        force_bits = decode_ui16(&v_fs);
-    }
+    if (smc_read_key(conn, "FS! ", &v_fs) != 0 || v_fs.dataSize != 2) return 1;
+    force_bits = decode_ui16(&v_fs);
     uint16_t new_force = force_bits | (uint16_t)(1u << fan_idx);
     if (new_force != force_bits) {
         uint8_t fs_bytes[2] = {(uint8_t)(new_force >> 8), (uint8_t)(new_force & 0xFF)};
@@ -298,8 +297,10 @@ static int cmd_set(io_connect_t conn, int fan_idx, double rpm) {
 static int cmd_auto(io_connect_t conn) {
     uint8_t zero[2] = {0, 0};
     int rc = smc_write_key(conn, "FS! ", zero, 2);
-    if (rc != 0) {
-        fprintf(stderr, "Failed to restore auto mode (err=%d, need root?)\n", rc);
+    SMCVal_t flags;
+    if (rc != 0 || smc_read_key(conn, "FS! ", &flags) != 0 ||
+        flags.dataSize != 2 || decode_ui16(&flags) != 0) {
+        fprintf(stderr, "Automatic fan control not confirmed\n");
         return 1;
     }
     return 0;

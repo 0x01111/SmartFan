@@ -1,14 +1,14 @@
 {
   "battery_temp_offset_c" : 3,
-  "ema_alpha_down" : 0.17999999999999999,
-  "ema_alpha_up" : 0.45000000000000001,
+  "ema_alpha_down" : 0.18,
+  "ema_alpha_up" : 0.45,
   "emergency_cpu_max_c" : 92,
   "emergency_peci_c" : 94,
   "hysteresis_rpm" : 80,
   "manual_rpm" : 3500,
   "max_ramp_down_rpm" : 250,
   "max_ramp_up_rpm" : 450,
-  "mode" : "manual",
+  "mode" : "balanced",
   "poll_interval_sec" : 2,
   "profiles" : {
     "balanced" : {

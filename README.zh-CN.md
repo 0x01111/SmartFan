@@ -116,10 +116,10 @@ smartfan log               # 查看守护进程日志
 
 ```mermaid
 flowchart LR
-    App["SmartFan.app (Swift / AppKit)"] -->|原地写入模式与曲线| Cfg["config.json"]
-    CLI["smartfan 命令行"] -->|原地写入模式| Cfg
+    App["SmartFan.app (Swift / AppKit)"] -->|原子写入模式与曲线| Cfg["config.json"]
+    CLI["smartfan 命令行"] -->|原子写入模式| Cfg
     Cfg -->|每 2 秒热加载| Daemon["smartfan_daemon.py (launchd root)"]
-    Daemon -->|输出全量遥测与传感器| State["/tmp/smartfan_state.json"]
+    Daemon -->|输出全量遥测与传感器| State["/var/run/smartfan_state.json"]
     State -->|零 fork 读取| App
     State --> CLI
     Daemon <-->|常驻 ctypes IOKit，0 次 fork| HW["AppleSMC 硬件"]
@@ -128,7 +128,7 @@ flowchart LR
 
 ## 自定义曲线与进阶调优
 
-直接编辑 `config.json` 中的 `profiles.*.curve`（格式 `[温度°C, 转速百分比%]`），保存后守护进程会在 2 秒内自动热加载。完整的参数对照表、多传感器融合公式和排错指南请查阅 [详细使用手册](docs/USER_GUIDE.zh-CN.md)。
+直接编辑 `config.json` 中的 `profiles.*.curve`（格式 `[温度°C, 转速百分比%]`），保存后守护进程会在下次轮询时自动加载（默认 2 秒）。完整的参数对照表、多传感器融合公式和排错指南请查阅 [详细使用手册](docs/USER_GUIDE.zh-CN.md)。
 
 ## 常见问题（FAQ）
 

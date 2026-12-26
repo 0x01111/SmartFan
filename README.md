@@ -50,7 +50,7 @@ A lightweight, open-source, multi-sensor intelligent fan control suite for **Int
 
 ## Thermal Modes
 
-Switch modes anytime from the menu bar, control panel, or CLI (hot-reloads within 2 seconds, no `sudo` needed):
+Switch modes anytime from the menu bar, control panel, or CLI (hot-reloads on the next poll (2 seconds by default), no `sudo` needed):
 
 | Mode | Ramp-Up Temp | Full-Speed Temp | Best For |
 | :--- | :---: | :---: | :--- |
@@ -116,10 +116,10 @@ smartfan log               # View daemon logs
 
 ```mermaid
 flowchart LR
-    App["SmartFan.app (Swift / AppKit)"] -->|in-place mode & curve write| Cfg["config.json"]
-    CLI["smartfan CLI"] -->|in-place mode write| Cfg
+    App["SmartFan.app (Swift / AppKit)"] -->|atomic mode & curve write| Cfg["config.json"]
+    CLI["smartfan CLI"] -->|atomic mode write| Cfg
     Cfg -->|hot-reload every 2s| Daemon["smartfan_daemon.py (launchd root)"]
-    Daemon -->|writes live telemetry & sensors| State["/tmp/smartfan_state.json"]
+    Daemon -->|writes live telemetry & sensors| State["/var/run/smartfan_state.json"]
     State -->|zero-fork read| App
     State --> CLI
     Daemon <-->|persistent ctypes IOKit, 0 forks| HW["AppleSMC Hardware"]
@@ -128,7 +128,7 @@ flowchart LR
 
 ## Custom Curves & Tuning
 
-Edit `profiles.*.curve` (`[temp_celsius, duty_percent]`) in `config.json`. The daemon hot-reloads changes automatically within 2 seconds. See the [Full User Guide](docs/USER_GUIDE.md) for the complete `config.json` parameter reference, algorithm formulas, and menu bar customization options.
+Edit `profiles.*.curve` (`[temp_celsius, duty_percent]`) in `config.json`. The daemon hot-reloads changes automatically on the next poll (2 seconds by default). See the [Full User Guide](docs/USER_GUIDE.md) for the complete `config.json` parameter reference, algorithm formulas, and menu bar customization options.
 
 ## FAQ
 

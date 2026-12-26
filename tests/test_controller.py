@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 import sys
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -21,7 +22,11 @@ MOCK_FANS = [
 
 class TestSmartFanController(unittest.TestCase):
     def setUp(self):
-        self.cfg = load_config(ROOT / "config.json")
+        for name in ("NativeSMCClient", "PowerMonitor"):
+            mock = patch("smartfan_daemon." + name)
+            mock.start()
+            self.addCleanup(mock.stop)
+        self.cfg = load_config(ROOT / "config.default.json")
         self.cfg["mode"] = "balanced"
 
     def test_interpolate_curve_endpoints_and_midpoints(self):

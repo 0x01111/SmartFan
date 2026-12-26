@@ -8,7 +8,7 @@ Features:
 - Piecewise linear curves with hot-reloadable modes (balanced/silent/performance/auto)
 - AC vs Battery power source awareness
 - Hysteresis deadband + asymmetric RPM rate limiting
-- Emergency thermal override + guaranteed SMC auto-restore on exit
+- Emergency thermal override + verified SMC auto-restore on exit
 """
 
 import ctypes
@@ -19,13 +19,14 @@ import struct
 import subprocess
 import sys
 import time
+from threading import Event
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 SMC_TOOL = BASE_DIR / "bin" / "smc-tool"
-CONFIG_PATH = BASE_DIR / "config.json"
-STATE_PATH = Path("/tmp/smartfan_state.json")
+from fan_config import CONFIG as CONFIG_PATH, DEFAULT, STATE as STATE_PATH, load_config, save_json
+from power import PowerMonitor
 
 SENSOR_KEYS = (
     "TC1C", "TC2C", "TC3C", "TC4C",
@@ -113,6 +114,7 @@ class NativeSMCClient:
 
         self._conn = ctypes.c_uint32(0)
         self._key_info_cache: Dict[str, Optional[Tuple[int, str]]] = {}
+        self._retry_key = {}
         self._fan_meta: Optional[List[Tuple[int, str, float, float]]] = None
         self._open()
 
@@ -148,16 +150,19 @@ class NativeSMCClient:
     def _get_key_info(self, key: str) -> Optional[Tuple[int, str]]:
         if key in self._key_info_cache:
             return self._key_info_cache[key]
+        if time.monotonic() < self._retry_key.get(key, 0):
+            return None
         inp = _SMCKeyData()
         out = _SMCKeyData()
         inp.key = struct.unpack(">I", key.ljust(4)[:4].encode("ascii"))[0]
         inp.data8 = self.CMD_READ_KEYINFO
         if not self._call(inp, out):
-            self._key_info_cache[key] = None
+            # Missing optional keys are common across Intel Mac models.
+            if key in SENSOR_KEYS[6:]:
+                self._retry_key[key] = time.monotonic() + 60
             return None
         dsize = int(out.keyInfo.dataSize)
         if dsize <= 0 or dsize > 32:
-            self._key_info_cache[key] = None
             return None
         dtype = struct.pack(">I", out.keyInfo.dataType).decode("ascii", errors="ignore")
         info = (dsize, dtype)
@@ -209,12 +214,17 @@ class NativeSMCClient:
         meta: List[Tuple[int, str, float, float]] = []
         r = self.read_raw("FNum")
         fan_count = r[1][0] if r else 0
+        if not 1 <= fan_count <= 10:
+            raise RuntimeError("Invalid fan count")
         for i in range(fan_count):
             r_mn = self.read_raw(f"F{i}Mn")
             r_mx = self.read_raw(f"F{i}Mx")
             r_id = self.read_raw(f"F{i}ID")
-            mn = self._decode_fpe2(r_mn[1]) if r_mn else 2000.0
-            mx = self._decode_fpe2(r_mx[1]) if r_mx else 6000.0
+            if not r_mn or not r_mx:
+                raise RuntimeError("Fan limits unavailable")
+            mn, mx = self._decode_fpe2(r_mn[1]), self._decode_fpe2(r_mx[1])
+            if not 0 < mn < mx:
+                raise RuntimeError("Invalid fan limits")
             name = f"Fan {i}"
             if r_id and len(r_id[1]) >= 16:
                 raw_name = r_id[1][4:].split(b"\x00", 1)[0].decode("ascii", errors="ignore").strip()
@@ -226,14 +236,16 @@ class NativeSMCClient:
 
     def status(self) -> dict:
         r_fs = self.read_raw("FS! ")
-        force_bits = self._decode_ui16(r_fs[1]) if r_fs else 0
+        if not r_fs or len(r_fs[1]) != 2:
+            raise RuntimeError("Cannot read fan control flags")
+        force_bits = self._decode_ui16(r_fs[1])
 
         fans: List[dict] = []
         for i, name, mn, mx in self._load_fan_meta():
             r_ac = self.read_raw(f"F{i}Ac")
             r_tg = self.read_raw(f"F{i}Tg")
-            ac = self._decode_fpe2(r_ac[1]) if r_ac else mn
-            tg = self._decode_fpe2(r_tg[1]) if r_tg else mn
+            ac = self._decode_fpe2(r_ac[1]) if r_ac else 0
+            tg = self._decode_fpe2(r_tg[1]) if r_tg else 0
             fans.append({
                 "id": i,
                 "name": name,
@@ -264,7 +276,9 @@ class NativeSMCClient:
         clamped = max(mn, min(mx, rpm))
 
         r_fs = self.read_raw("FS! ")
-        cur_fs = self._decode_ui16(r_fs[1]) if r_fs else 0
+        if not r_fs or len(r_fs[1]) != 2:
+            raise RuntimeError("Cannot read fan control flags")
+        cur_fs = self._decode_ui16(r_fs[1])
         new_fs = cur_fs | (1 << fan_id)
         if new_fs != cur_fs:
             if not self.write_raw("FS! ", struct.pack(">H", new_fs)):
@@ -275,7 +289,11 @@ class NativeSMCClient:
             raise RuntimeError(f"Failed to write F{fan_id}Tg (need root?)")
 
     def set_auto(self) -> None:
-        self.write_raw("FS! ", b"\x00\x00")
+        if not self.write_raw("FS! ", bytes(2)):
+            raise RuntimeError("Automatic control write failed")
+        flags = self.read_raw("FS! ")
+        if not flags or flags[1] != bytes(2):
+            raise RuntimeError("Automatic control not confirmed")
 
 
 def log(msg: str) -> None:
@@ -283,30 +301,13 @@ def log(msg: str) -> None:
     print(f"[{ts}] {msg}", flush=True)
 
 
-def load_config(path: Path = CONFIG_PATH) -> dict:
-    with open(path, "r", encoding="utf-8") as f:
-        return json.load(f)
-
-
-def get_power_source() -> str:
-    try:
-        out = subprocess.check_output(
-            ["/usr/bin/pmset", "-g", "batt"],
-            stderr=subprocess.DEVNULL,
-            timeout=2,
-            text=True,
-        )
-        if "Battery Power" in out:
-            return "battery"
-        return "ac"
-    except Exception:
-        return "ac"
-
-
 def compute_effective_temp(sensors: Dict[str, float]) -> Tuple[float, str, Dict[str, float]]:
     """Fuse multiple thermal sensors into an effective control temperature."""
     cores = [sensors[k] for k in ("TC1C", "TC2C", "TC3C", "TC4C") if k in sensors]
-    cpu_avg = sum(cores) / len(cores) if cores else sensors.get("TC0E", 50.0)
+    peci = [sensors[k] for k in ("TC0E", "TC0F") if k in sensors]
+    if not cores and not peci:
+        raise RuntimeError("CPU sensor data unavailable")
+    cpu_avg = sum(cores) / len(cores) if cores else max(peci)
     cpu_max = max(cores) if cores else cpu_avg
     cpu_peci = max(sensors.get("TC0E", cpu_avg), sensors.get("TC0F", cpu_avg))
 
@@ -382,6 +383,12 @@ def interpolate_curve(temp: float, curve: List[List[float]]) -> float:
 
 class SmartFanController:
     def __init__(self, config: dict, dry_run: bool = False) -> None:
+        self.power = PowerMonitor()
+        self.failures = self.good_samples = 0
+        self.recovering = False
+        self.emergency = False
+        self.cool_since = self.previous_sample = None
+        self.fault_since = {}
         self.config = config
         self.dry_run = dry_run
         self.ema_temp: Optional[float] = None
@@ -397,6 +404,7 @@ class SmartFanController:
             log(f"Native IOKit SMC unavailable ({exc}), falling back to smc-tool CLI")
 
     def close(self) -> None:
+        self.power.close()
         if self._smc is not None:
             self._smc.close()
             self._smc = None
@@ -427,11 +435,16 @@ class SmartFanController:
         if self.dry_run:
             return
         if self._smc is not None:
-            self._smc.set_auto()
-            return
+            try:
+                self._smc.set_auto()
+                return
+            except Exception as exc:
+                log(f"Native auto restore failed, retrying via CLI: {exc}")
+                self._smc.close()
+                self._smc = None
         subprocess.run(
             [str(SMC_TOOL), "auto"],
-            check=False,
+            check=True,
             timeout=3,
             stdout=subprocess.DEVNULL,
         )
@@ -443,7 +456,16 @@ class SmartFanController:
         power_source: str,
     ) -> dict:
         mode = self.config.get("mode", "balanced")
+        sensors = {k: v for k, v in sensors.items() if 0 < v <= 130}
         raw_temp, driver, summary = compute_effective_temp(sensors)
+        now = time.monotonic()
+        boost = 0.0
+        if self.previous_sample:
+            last_time, last_temp, last_driver = self.previous_sample
+            dt = now - last_time
+            if 0.25 <= dt <= 12 and driver == last_driver:
+                boost = min(5.0, max(0.0, (raw_temp - last_temp) / dt - 1.0))
+        self.previous_sample = now, raw_temp, driver
 
         # Asymmetric EMA smoothing
         if self.ema_temp is None:
@@ -462,6 +484,19 @@ class SmartFanController:
         emergency = (
             summary["cpu_max"] >= emerg_cpu or summary["cpu_peci"] >= emerg_peci
         )
+
+        if emergency:
+            self.emergency = True
+            self.cool_since = None
+        elif self.emergency:
+            if max(summary["cpu_max"], summary["cpu_peci"]) <= min(emerg_cpu, emerg_peci) - 7:
+                if self.cool_since is None:
+                    self.cool_since = now
+                if now - self.cool_since >= 6:
+                    self.emergency = False
+            else:
+                self.cool_since = None
+        emergency = self.emergency
 
         # Effective curve lookup
         profiles = self.config.get("profiles", {})
@@ -484,7 +519,7 @@ class SmartFanController:
         curve = profile["curve"]
 
         # Battery offset makes balanced/silent slightly quieter on battery
-        temp_for_curve = self.ema_temp
+        temp_for_curve = self.ema_temp + boost
         if power_source == "battery" and mode in ("balanced", "silent"):
             temp_for_curve -= float(self.config.get("battery_temp_offset_c", 3.0))
 
@@ -517,7 +552,7 @@ class SmartFanController:
             else:
                 pct = base_pct
                 if fid == 1 and not is_full_blast and 0.0 < pct < 95.0:
-                    pct = max(0.0, pct + right_offset)
+                    pct = max(0.0, min(100.0, pct + right_offset))
                 desired = mn + (mx - mn) * (pct / 100.0)
 
             prev = self.last_target_rpm.get(fid, float(fan.get("actual", mn)))
@@ -553,7 +588,62 @@ class SmartFanController:
             "summary": summary,
         }
 
+    def restore(self):
+        self.in_auto_mode = False
+        self.smc_auto()
+        self.in_auto_mode = True
+        self.last_target_rpm.clear()
+
+    def reset_history(self):
+        self.previous_sample = self.ema_temp = self.cool_since = None
+        self.fault_since.clear()
+        self.last_target_rpm.clear()
+
     def step(self) -> dict:
+        try:
+            return self.control()
+        except Exception as exc:
+            self.failures += 1
+            self.good_samples = 0
+            self.recovering = True
+            self.reset_history()
+            warning = f"{exc} ({self.failures})"
+            try:
+                if self.dry_run:
+                    self.in_auto_mode = False
+                    warning += " / dry run"
+                else:
+                    self.restore()
+                    warning += " / SMC auto"
+            except Exception as restore_error:
+                warning += f" / AUTO UNCONFIRMED: {restore_error}"
+            if self.failures <= 3 or self.failures % 30 == 0:
+                log(warning)
+            return dict(timestamp=time.time(), pid=os.getpid(), config_path=str(CONFIG_PATH),
+                        mode="auto" if self.in_auto_mode else "unknown", emergency=False,
+                        power_source=self.power_source, driver="—", warning=warning,
+                        fans=[], sensors={})
+
+    def check_fans(self, fans, now):
+        warnings = []
+        for fan in fans:
+            fid = fan["id"]
+            expected = self.last_target_rpm.get(fid)
+            problem = None
+            if fan["actual"] <= 0:
+                problem = "no RPM feedback"
+            elif expected is not None:
+                if not fan["forced"] or abs(expected - fan["target"]) > 1:
+                    problem = "control mismatch"
+                elif fan["actual"] < expected * 0.7:
+                    problem = "low RPM"
+            if problem is None:
+                self.fault_since.pop(fid, None)
+            elif now - self.fault_since.setdefault(fid, now) >= 10:
+                warnings.append(f"Fan {fid}: {problem}")
+        return ", ".join(warnings)
+
+    def control(self) -> dict:
         now = time.time()
         interval = float(self.config.get("poll_interval_sec", 2.0))
         woke_from_sleep = (
@@ -562,37 +652,47 @@ class SmartFanController:
         )
         self.last_tick_wall = now
 
-        if woke_from_sleep or (now - self.last_power_check >= 10.0):
-            self.power_source = get_power_source()
+        if woke_from_sleep or self.power.pending() or now - self.last_power_check >= (60 if self.power.source else 10):
+            self.power_source = self.power.read()
             self.last_power_check = now
 
         hw = self.smc_status()
         fans = hw.get("fans", [])
         sensors = hw.get("sensors", {})
 
-        # Smooth wake recovery: reset stale pre-sleep EMA and seed from actual RPM
+        if not fans or any(not 0 < f["min"] < f["max"] for f in fans):
+            raise RuntimeError("Invalid fan telemetry")
         if woke_from_sleep:
-            log("System wake detected — smoothing fan re-engagement")
-            self.ema_temp = None
-            for fan in fans:
-                self.last_target_rpm[int(fan["id"])] = float(fan.get("actual", fan.get("min", 2000)))
+            self.reset_history()
+            self.good_samples = 0
 
         decision = self.compute_targets(fans, sensors, self.power_source)
+        warning = self.check_fans(fans, time.monotonic())
+        if self.recovering:
+            self.good_samples += 1
+            if self.good_samples < 3 and not decision["emergency"]:
+                decision.update(mode="auto", targets={}, duty_pct=None)
+                warning = "Recovering / SMC auto"
+            else:
+                self.recovering = False
 
         if decision["mode"] == "auto" and not decision["emergency"]:
-            if not self.in_auto_mode or hw.get("force_bits", 0) != 0:
-                self.smc_auto()
-                self.in_auto_mode = True
-                self.last_target_rpm.clear()
-                log("Switched to Apple SMC automatic control")
+            if not self.in_auto_mode or hw.get("force_bits") != 0:
+                self.restore()
         else:
             self.in_auto_mode = False
-            for fid, rpm in decision["targets"].items():
-                self.smc_set(fid, rpm)
-                self.last_target_rpm[fid] = rpm
+            for fan in fans:
+                fid = fan["id"]
+                rpm = decision["targets"][fid]
+                if (woke_from_sleep or not fan["forced"] or
+                        self.last_target_rpm.get(fid) != rpm or abs(fan["target"] - rpm) > 1):
+                    self.smc_set(fid, rpm)
+                    self.last_target_rpm[fid] = rpm
 
+        self.failures = 0
         state = {
             "timestamp": now,
+            "warning": warning or None,
             "pid": os.getpid(),
             "config_path": str(CONFIG_PATH),
             "mode": decision["mode"],
@@ -610,65 +710,59 @@ class SmartFanController:
         return state
 
 
-def write_state_atomic(state: dict) -> None:
-    tmp = STATE_PATH.with_suffix(".json.tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(state, f, ensure_ascii=False, indent=2)
-    os.chmod(tmp, 0o644)
-    os.replace(tmp, STATE_PATH)
-
-
 def main() -> int:
     dry_run = "--dry-run" in sys.argv
-    config = load_config()
-    config_mtime = CONFIG_PATH.stat().st_mtime
+    config = load_config(DEFAULT)
+    config["mode"] = "auto"
     controller = SmartFanController(config, dry_run=dry_run)
-
-    running = True
+    config_path = CONFIG_PATH
+    if config_path.parent == BASE_DIR and not config_path.exists():
+        config_path = DEFAULT
+    config_version = None
+    config_error = None
+    stop = Event()
 
     def handle_signal(signum, _frame):
-        nonlocal running
         log(f"Received signal {signum}, shutting down safely...")
-        running = False
+        stop.set()
 
     signal.signal(signal.SIGTERM, handle_signal)
     signal.signal(signal.SIGINT, handle_signal)
 
-    log(f"SmartFan daemon started (mode={config.get('mode')}, dry_run={dry_run})")
     try:
-        while running:
+        while not stop.is_set():
             try:
-                cur_mtime = CONFIG_PATH.stat().st_mtime
-                if cur_mtime != config_mtime:
-                    new_cfg = load_config()
-                    old_mode = controller.config.get("mode")
-                    controller.update_config(new_cfg)
-                    config_mtime = cur_mtime
-                    if new_cfg.get("mode") != old_mode:
-                        log(f"Config reloaded: mode {old_mode} -> {new_cfg.get('mode')}")
-                    else:
-                        log("Config reloaded")
+                stat = config_path.lstat()
+                version = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+                if version != config_version:
+                    controller.update_config(load_config(config_path))
+                    config_version = version
+                    log(f"Config loaded: {controller.config['mode']}")
+                config_error = None
+            except (OSError, ValueError, RecursionError) as exc:
+                if str(exc) != config_error:
+                    log(f"Config rejected: {exc}")
+                config_error = str(exc)
 
-                state = controller.step()
-                if not dry_run:
-                    write_state_atomic(state)
-                else:
-                    print(json.dumps(state, ensure_ascii=False, indent=2))
-                    break
-            except Exception as exc:
-                log(f"Loop error: {exc}")
-
-            interval = float(controller.config.get("poll_interval_sec", 2.0))
-            time.sleep(max(0.5, interval))
+            state = controller.step()
+            if config_error:
+                state["warning"] = (state.get("warning") or "") + f" Config: {config_error}"
+            if dry_run:
+                print(json.dumps(state, ensure_ascii=False, indent=2))
+                return int(bool(state.get("warning")))
+            try:
+                save_json(STATE_PATH, state)
+            except OSError as exc:
+                log(f"State write failed: {exc}")
+            stop.wait(controller.config.get("poll_interval_sec", 2))
     finally:
-        if not dry_run:
-            log("Restoring Apple SMC automatic fan control before exit...")
-            controller.smc_auto()
-            try:
-                STATE_PATH.unlink()
-            except FileNotFoundError:
-                pass
-        controller.close()
+        try:
+            if not dry_run:
+                controller.restore()
+        finally:
+            controller.close()
+            if not dry_run:
+                STATE_PATH.unlink(missing_ok=True)
     return 0
 
 

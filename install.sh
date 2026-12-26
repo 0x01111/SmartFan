@@ -20,7 +20,7 @@ fi
 echo "[2/5] Installing runtime files to ${INSTALL_DIR}..."
 mkdir -p "${INSTALL_DIR}/bin" "${INSTALL_DIR}/src"
 
-if [[ ! -x "${SRC_DIR}/bin/smc-tool" ]]; then
+if [[ ! -x "${SRC_DIR}/bin/smc-tool" || "${SRC_DIR}/src/smc_tool.c" -nt "${SRC_DIR}/bin/smc-tool" ]]; then
   clang -O2 -arch x86_64 -mmacosx-version-min=12.0 -Wall \
     -framework IOKit -framework CoreFoundation -lm \
     "${SRC_DIR}/src/smc_tool.c" -o "${SRC_DIR}/bin/smc-tool"
@@ -32,11 +32,28 @@ cp "${SRC_DIR}/src/smartfan_daemon.py" "${INSTALL_DIR}/src/smartfan_daemon.py"
 cp "${SRC_DIR}/com.local.smartfan.plist.template" "${INSTALL_DIR}/com.local.smartfan.plist.template"
 cp "${SRC_DIR}/uninstall.sh" "${INSTALL_DIR}/uninstall.sh"
 
-# Preserve existing user config.json if already installed
-if [[ ! -f "${INSTALL_DIR}/config.json" ]]; then
-  cp "${SRC_DIR}/config.json" "${INSTALL_DIR}/config.json"
+cp "${SRC_DIR}/src/fan_config.py" "${SRC_DIR}/src/power.py" "${INSTALL_DIR}/src/"
+cp "${SRC_DIR}/config.default.json" "${INSTALL_DIR}/"
+
+# Keep writable settings separate from privileged programs. Never follow a
+# user-created config symlink as root on reinstall.
+SETTINGS="${INSTALL_DIR}/settings"
+if [[ ! -d "$SETTINGS" ]]; then
+  OWNER="${SUDO_USER:-$(stat -f %Su /dev/console)}"
+  STAGE="$(mktemp -d "${INSTALL_DIR}/.settings.XXXXXX")"
+  SOURCE="${INSTALL_DIR}/config.default.json"
+  if [[ -f "${INSTALL_DIR}/config.json" && ! -L "${INSTALL_DIR}/config.json" ]]; then
+    SOURCE="${INSTALL_DIR}/config.json"
+  fi
+  install -m 644 -o "$OWNER" "$SOURCE" "$STAGE/config.json"
+  chmod 755 "$STAGE"
+  chown "$OWNER" "$STAGE"
+  mv "$STAGE" "$SETTINGS"
+  if [[ "$SOURCE" == "${INSTALL_DIR}/config.json" ]]; then
+    mv "$SOURCE" "${INSTALL_DIR}/config.legacy.json"
+    chmod 600 "${INSTALL_DIR}/config.legacy.json"
+  fi
 fi
-chmod 666 "${INSTALL_DIR}/config.json"
 chmod 755 "${INSTALL_DIR}/bin/smc-tool" "${INSTALL_DIR}/bin/smartfan" "${INSTALL_DIR}/src/smartfan_daemon.py" "${INSTALL_DIR}/uninstall.sh"
 
 echo "[3/5] Installing LaunchDaemon service..."

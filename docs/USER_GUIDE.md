@@ -42,7 +42,7 @@ open /Applications/SmartFan.app
 ### Menu Bar Features
 Click the wind icon in the top-right macOS menu bar to access:
 - **Status Header**: Shows whether the daemon is running, current power source (`AC` / `Battery`), driving thermal sensor, smoothed effective temperature, and target duty cycle.
-- **Thermal Mode (6 Modes)**: One-click switching between `Balanced`, `Silent`, `Performance`, `Manual RPM`, `Full Blast (100%)`, and `System Auto`. Changes hot-reload within 2 seconds without `sudo`.
+- **Thermal Mode (6 Modes)**: One-click switching between `Balanced`, `Silent`, `Performance`, `Manual RPM`, `Full Blast (100%)`, and `System Auto`. Changes hot-reload on the next poll (2 seconds by default) without `sudo`.
 - **Live Telemetry**: Instant readout of Left/Right fan RPMs, CPU Avg/Max, PECI, SSD, iGPU, PCH, Battery, and Palm Rest temperatures.
 - **Menu Bar Color (6 Themes)**:
   - `Thermal Auto (Default)`: Dynamically shifts Cyan (`<55°C`) → Green (`55–70°C`) → Amber (`70–82°C`) → Red (`≥82°C`).
@@ -65,7 +65,7 @@ Open via **Open Control Panel...** (`⌘O`) or by double-clicking `SmartFan.app`
 - **Live Thermal Curve Chart & Inline Curve Tuner**: Plots the active mode's temperature-to-duty curve (`35°C–100°C` vs `0%–100%`) with a glowing real-time operating-point dot. Use the **Start** / **Full** steppers and **Reset Curve** button directly below the chart to tune curves live without editing JSON.
 - **Manual RPM Slider & Single/Dual-Fan Adaptation**: Drag to any RPM within your Mac's hardware limits and release to switch to `Manual` mode smoothly. On single-fan Intel Macs (13" MacBook Pro, MacBook Air, Mac mini), the second fan slot is hidden automatically. Emergency thermal protection (`≥92°C`) remains active even in Manual mode.
 - **8 Color-Coded Sensor Tiles**: Real-time monitoring of CPU (Avg/Max), CPU PECI, Intel iGPU, SSD Flash, PCH Chipset, Heatsink, Battery, and Palm Rest.
-- **Zero-Fork Efficiency**: Both the background daemon (persistent in-process `ctypes` IOKit client, ~0.1% CPU / ~5 MB RAM) and `SmartFan.app` (reads `/tmp/smartfan_state.json` directly when daemon is active) avoid per-tick subprocess spawns.
+- **Zero-Fork Efficiency**: Both the background daemon (persistent in-process `ctypes` IOKit client, ~0.1% CPU / ~5 MB RAM) and `SmartFan.app` (reads `/var/run/smartfan_state.json` directly when daemon is active) avoid per-tick subprocess spawns.
 
 ---
 
@@ -92,23 +92,27 @@ Open via **Open Control Panel...** (`⌘O`) or by double-clicking `SmartFan.app`
    - Detects macOS sleep/wake wall-clock jumps, clears stale pre-sleep EMA history, and seeds rate limiting from current actual RPM to prevent post-wake fan blasts.
 6. **Hardware Safety Failsafes**:
    - If any CPU core reaches `emergency_cpu_max_c` (`92°C`) or PECI reaches `emergency_peci_c` (`94°C`), all fans immediately jump to 100% bypassing rate limits (even in `silent` or `manual` mode).
-   - On `SIGTERM`, `SIGINT`, or unexpected daemon exit, `smc-tool auto` is guaranteed to run in a `finally` block, handing control cleanly back to Apple SMC.
+   - Emergency mode clears after six seconds at least 7°C below the lower threshold (85°C by default). A rise above 1°C/s adds up to 5°C to curve lookup.
+   - Loss of all critical CPU readings, control errors and orderly shutdown trigger an attempt to restore and verify automatic control. Check for `AUTO UNCONFIRMED` on failure. Control resumes after three healthy samples, with immediate emergency override. Forced termination may bypass cleanup.
+   - Missing RPM, ownership or target mismatch, and speeds below 70% of the last target trigger a warning after ten seconds.
 
 ---
 
 ## 4. `config.json` Configuration Reference
 
-The active configuration file lives at `/usr/local/share/smartfan/config.json` (click **Edit Curves** in the Control Panel to open it). Any saved edit hot-reloads within **2 seconds**.
+The active configuration file lives at `/usr/local/share/smartfan/settings/config.json` (click **Edit Curves** in the Control Panel to open it). Changes load on the next poll (default 2 seconds).
+
+Reinstall the service on upgrade. New installs use `config.default.json`. Existing settings migrate to a separate directory managed by the installing or migrating user. Use at least two points with strictly increasing temperatures and nondecreasing duty in 0–100%. Invalid edits retain the last valid settings. Invalid startup configuration selects automatic mode with thermal override.
 
 | Key | Type | Default | Description |
 | :--- | :---: | :---: | :--- |
 | `mode` | string | `"balanced"` | Active mode: `balanced`, `silent`, `performance`, `manual`, `full_blast`, `auto` |
 | `manual_rpm` | number | `3500` | Target RPM when `mode` is `"manual"` |
 | `manual_rpm_fans` | object | *(optional)* | Per-fan override in `manual` mode, e.g. `{"0": 3200, "1": 2800}` |
-| `poll_interval_sec` | number | `2.0` | Control loop interval in seconds (minimum `0.5`) |
+| `poll_interval_sec` | number | `2.0` | Control loop interval in seconds (`0.5`–`10`) |
 | `battery_temp_offset_c` | number | `3.0` | Quieter offset (°C) applied on battery in `balanced`/`silent` modes |
-| `ema_alpha_up` | number | `0.45` | EMA smoothing factor when temperature is rising (`0.1`–`1.0`) |
-| `ema_alpha_down` | number | `0.18` | EMA smoothing factor when temperature is falling (`0.1`–`1.0`) |
+| `ema_alpha_up` | number | `0.45` | EMA smoothing factor when temperature is rising (`0.001`–`1.0`) |
+| `ema_alpha_down` | number | `0.18` | EMA smoothing factor when temperature is falling (`0.001`–`1.0`) |
 | `hysteresis_rpm` | number | `80` | Minimum RPM delta required before adjusting target speed |
 | `max_ramp_up_rpm` | number | `450` | Maximum RPM increase per tick |
 | `max_ramp_down_rpm` | number | `250` | Maximum RPM decrease per tick |

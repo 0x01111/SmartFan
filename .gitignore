@@ -17,3 +17,4 @@ com.local.smartfan.plist
 __pycache__/
 *.py[cod]
 *.egg-info/
+/config.json

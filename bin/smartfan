@@ -13,8 +13,14 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 SMC_TOOL = BASE_DIR / "bin" / "smc-tool"
-CONFIG_PATH = BASE_DIR / "config.json"
-STATE_PATH = Path("/tmp/smartfan_state.json")
+sys.path.insert(0, str(BASE_DIR / "src"))
+from fan_config import CONFIG as CONFIG_PATH, DEFAULT, STATE as STATE_PATH, load_config, save_json, validate
+
+
+def config():
+    return load_config(CONFIG_PATH if CONFIG_PATH.exists() else DEFAULT)
+
+
 LOG_PATH = Path("/var/log/smartfan.log")
 
 
@@ -37,9 +43,9 @@ def read_hw_status():
 
 
 def render_status() -> str:
-    cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     state = read_daemon_state()
-    hw = read_hw_status()
+    cfg = state or config()
+    hw = state if state and "fans" in state and "sensors" in state else read_hw_status()
 
     lines = []
     lines.append("=== SmartFan 状态 ===")
@@ -49,6 +55,10 @@ def render_status() -> str:
         emerg = " [⚠️ 高温保护全速]" if state.get("emergency") else ""
         lines.append(f"守护进程: 运行中 (PID {state.get('pid')})")
         lines.append(f"当前模式: {mode}{emerg}  |  电源: {power_label}")
+        if state.get("warning"):
+            lines.append(f"⚠️ {state['warning']}")
+        if state.get("ema_temp") is None:
+            return "\n".join(lines)
         duty = state.get("duty_pct")
         duty_str = f"{duty:.1f}%" if duty is not None else "系统自动"
         lines.append(
@@ -114,7 +124,7 @@ def cmd_watch(args) -> int:
 
 
 def cmd_mode(args) -> int:
-    cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    cfg = config()
     valid = list(cfg.get("profiles", {}).keys()) + ["manual", "auto"]
     if args.name is None:
         print(f"当前模式: {cfg.get('mode')}")
@@ -135,16 +145,13 @@ def cmd_mode(args) -> int:
     cfg["mode"] = args.name
     if args.rpm is not None:
         cfg["manual_rpm"] = int(args.rpm)
-    payload = json.dumps(cfg, ensure_ascii=False, indent=2) + "\n"
     try:
-        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-            f.write(payload)
-    except PermissionError:
-        tmp = CONFIG_PATH.with_suffix(".json.tmp")
-        tmp.write_text(payload, encoding="utf-8")
-        os.replace(tmp, CONFIG_PATH)
+        save_json(CONFIG_PATH, validate(cfg))
+    except (ValueError, OSError) as exc:
+        print(f"配置写入失败: {exc}", file=sys.stderr)
+        return 1
     extra = f" ({cfg.get('manual_rpm')} RPM)" if args.name == "manual" else ""
-    print(f"已切换模式为: {args.name}{extra}（守护进程将在 2 秒内自动热生效）")
+    print(f"已切换模式为: {args.name}{extra}（守护进程将在下次轮询时加载）")
     return 0
 
 
@@ -152,7 +159,7 @@ def cmd_test(_args) -> int:
     sys.path.insert(0, str(BASE_DIR / "src"))
     from smartfan_daemon import interpolate_curve
 
-    cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    cfg = config()
     print("各模式温控曲线预览（左风扇 2160~6156 RPM）:")
     temps = [45, 55, 60, 65, 70, 75, 80, 85, 88, 92]
     header = f"{'模式':<12}" + "".join(f"{t:>5}°" for t in temps)

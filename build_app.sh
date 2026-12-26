@@ -19,18 +19,20 @@ rm -rf "${APP_DIR}"
 mkdir -p "${MACOS_DIR}" "${RES_DIR}/bin" "${RES_DIR}/src"
 
 echo "Compiling SmartFan.app (x86_64)..."
-swiftc -O -target x86_64-apple-macos12.0 -framework Cocoa -framework Foundation \
-  "${BASE_DIR}/src/SmartFanApp.swift" \
+MODULE_CACHE="${SWIFT_MODULECACHE_PATH:-${TMPDIR:-/tmp}/smartfan-modules-$(id -u)}"
+swiftc -module-cache-path "$MODULE_CACHE" -O -target x86_64-apple-macos12.0 -framework Cocoa -framework Foundation \
+  "${BASE_DIR}"/src/*.swift \
   -o "${MACOS_DIR}/SmartFan"
 
 echo "Generating AppIcon.icns..."
-swift "${BASE_DIR}/scripts/generate_icon.swift" "${RES_DIR}/AppIcon.icns"
+swift -module-cache-path "$MODULE_CACHE" "${BASE_DIR}/scripts/generate_icon.swift" "${RES_DIR}/AppIcon.icns"
 
 # Bundle all runtime files inside SmartFan.app/Contents/Resources so the .app is 100% self-contained
 cp "${BASE_DIR}/bin/smc-tool" "${RES_DIR}/bin/smc-tool"
 cp "${BASE_DIR}/bin/smartfan" "${RES_DIR}/bin/smartfan"
 cp "${BASE_DIR}/src/smartfan_daemon.py" "${RES_DIR}/src/smartfan_daemon.py"
-cp "${BASE_DIR}/config.json" "${RES_DIR}/config.json"
+cp "${BASE_DIR}/src/fan_config.py" "${BASE_DIR}/src/power.py" "${RES_DIR}/src/"
+cp "${BASE_DIR}/config.default.json" "${RES_DIR}/"
 cp "${BASE_DIR}/com.local.smartfan.plist.template" "${RES_DIR}/com.local.smartfan.plist.template"
 cp "${BASE_DIR}/install.sh" "${RES_DIR}/install.sh"
 cp "${BASE_DIR}/uninstall.sh" "${RES_DIR}/uninstall.sh"
