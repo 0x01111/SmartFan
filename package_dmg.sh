@@ -2,7 +2,7 @@
 set -euo pipefail
 
 BASE_DIR="$(cd "$(dirname "$0")" && pwd)"
-VERSION="${1:-${SMARTFAN_VERSION:-1.1.0}}"
+VERSION="${1:-${SMARTFAN_VERSION:-2.2.0}}"
 VERSION_CLEAN="${VERSION#v}"
 DIST_DIR="${BASE_DIR}/dist"
 STAGE_DIR="${DIST_DIR}/dmg-stage"

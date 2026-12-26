@@ -2,14 +2,14 @@
 
 [English](USER_GUIDE.md) | [简体中文](USER_GUIDE.zh-CN.md)
 
-本手册涵盖 **SmartFan v2.1.2** 的安装升级、菜单栏与控制面板详解、智能温控算法原理、`config.json` 参数调优、命令行速查以及常见问题排查。
+本手册涵盖 **SmartFan v2.2.0** 的安装升级、菜单栏与控制面板详解、智能温控算法原理、`config.json` 参数调优、命令行速查以及常见问题排查。
 
 ---
 
 ## 1. 安装与升级
 
 ### 方式一：下载 DMG 安装包（推荐，免编译）
-1. 前往 [GitHub Releases](https://github.com/0x01111/SmartFan/releases) 下载 **`SmartFan-v2.1.2-macOS-Intel.dmg`**。
+1. 前往 [GitHub Releases](https://github.com/0x01111/SmartFan/releases) 下载 **`SmartFan-v2.2.0-macOS-Intel.dmg`**。
 2. 双击打开 `.dmg`，将 **`SmartFan.app`** 拖入 **Applications（应用程序）**。
 3. 打开 **`SmartFan.app`**。
    - **首次打开系统安全提示**：由于 SmartFan 为开源自签名应用（未使用付费 Apple Developer 账号公证），首次打开可能提示「无法验证开发者」。

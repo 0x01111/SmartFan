@@ -1,5 +1,15 @@
 # Changelog
 
+## [v2.2.0] - 2026-12-26
+
+- Verify handoff to macOS after control failures and wait for stable readings before resuming.
+- Add temperature trend compensation, emergency cooldown and fan feedback warnings.
+- Reduce repeated writes and reuse live daemon snapshots in the app and CLI.
+- Migrate settings to a dedicated directory with atomic saves and validated reloads.
+- Split the Swift app into modules and expand regression coverage.
+
+After replacing the app, choose **Reinstall / Restart Service** to migrate existing settings.
+
 ## [v2.1.2] - 2026-12-25
 
 ### Fixed

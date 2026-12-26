@@ -2,14 +2,14 @@
 
 [English](USER_GUIDE.md) | [简体中文](USER_GUIDE.zh-CN.md)
 
-This guide covers installation, menu bar & control panel usage, algorithm details, `config.json` tuning, CLI commands, and troubleshooting for **SmartFan v2.1.2**.
+This guide covers installation, menu bar & control panel usage, algorithm details, `config.json` tuning, CLI commands, and troubleshooting for **SmartFan v2.2.0**.
 
 ---
 
 ## 1. Installation & Upgrade
 
 ### Option A: Prebuilt DMG Installer (Recommended)
-1. Download **`SmartFan-v2.1.2-macOS-Intel.dmg`** from [GitHub Releases](https://github.com/0x01111/SmartFan/releases).
+1. Download **`SmartFan-v2.2.0-macOS-Intel.dmg`** from [GitHub Releases](https://github.com/0x01111/SmartFan/releases).
 2. Double-click the `.dmg` file and drag **`SmartFan.app`** into the **Applications** folder.
 3. Open **`SmartFan.app`** from Applications.
    - **First-launch Gatekeeper notice**: Because SmartFan is open-source and ad-hoc signed (not notarized with a paid Apple Developer ID), macOS may warn *"SmartFan cannot be opened because the developer cannot be verified"*.
